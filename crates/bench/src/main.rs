@@ -10,6 +10,7 @@
 //! 3. **Scale stats** on real repositories passed with `--repo` (indexed into
 //!    a temp directory, so the repo itself is never written to).
 
+mod calls;
 mod compat;
 
 use anyhow::{Context, Result};
@@ -47,6 +48,10 @@ struct Args {
     /// Search benchmark: `query => name @ path-substring` lines.
     #[arg(long)]
     search_queries: Option<PathBuf>,
+    /// Index this repository, print every symbol, call edge and unlinked
+    /// call as JSON, and exit. Input of bench/compare/scip.py.
+    #[arg(long)]
+    dump_calls: Option<PathBuf>,
 }
 
 #[derive(Serialize, Default, Clone)]
@@ -141,6 +146,9 @@ struct Report {
 
 fn main() -> Result<()> {
     let args = Args::parse();
+    if let Some(repo) = &args.dump_calls {
+        return calls::dump(repo);
+    }
 
     // Always use this workspace's language definitions.
     let langs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../languages");

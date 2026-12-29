@@ -1,0 +1,582 @@
+{
+ "nest": {
+  "commit": "cc01faea7a",
+  "held_out": false,
+  "before": {
+   "files": 417,
+   "true_edges": 1920,
+   "recall": 0.894,
+   "judged_edges": 1745,
+   "precision": 0.993,
+   "precision_by_confidence": {
+    "guess": [
+     103,
+     0.883
+    ],
+    "inferred": [
+     53,
+     1.0
+    ],
+    "certain": [
+     1589,
+     1.0
+    ]
+   },
+   "misses": {
+    "treated as external: name()": 67,
+    "treated as external: value.name()": 60,
+    "ambiguous: value.name()": 32,
+    "ambiguous: chain().name()": 13,
+    "treated as external: a.b.name()": 13,
+    "treated as external: self.name()": 7,
+    "ambiguous: name()": 4,
+    "linked to another definition: value.name()": 3,
+    "unresolved: self.name()": 3,
+    "unresolved: a.b.name()": 2
+   }
+  },
+  "after": {
+   "files": 417,
+   "true_edges": 1920,
+   "recall": 0.957,
+   "judged_edges": 1866,
+   "precision": 0.994,
+   "precision_by_confidence": {
+    "guess": [
+     54,
+     0.778
+    ],
+    "inferred": [
+     75,
+     1.0
+    ],
+    "certain": [
+     1737,
+     1.0
+    ]
+   },
+   "misses": {
+    "ambiguous: value.name()": 32,
+    "treated as external: value.name()": 13,
+    "treated as external: a.b.name()": 13,
+    "ambiguous: chain().name()": 10,
+    "treated as external: self.name()": 7,
+    "linked to another definition: value.name()": 3,
+    "unresolved: self.name()": 3,
+    "unresolved: a.b.name()": 2
+   }
+  }
+ },
+ "hono": {
+  "commit": "e5918fd32b",
+  "held_out": false,
+  "before": {
+   "files": 279,
+   "true_edges": 536,
+   "recall": 0.582,
+   "judged_edges": 340,
+   "precision": 0.926,
+   "precision_by_confidence": {
+    "guess": [
+     25,
+     0.64
+    ],
+    "inferred": [
+     38,
+     1.0
+    ],
+    "certain": [
+     277,
+     0.942
+    ]
+   },
+   "misses": {
+    "unresolved: value.name()": 137,
+    "ambiguous: value.name()": 37,
+    "ambiguous: a.b.name()": 32,
+    "treated as external: value.name()": 3,
+    "linked to another definition: name()": 3,
+    "ambiguous: chain().name()": 2,
+    "linked to another definition: chain().name()": 2,
+    "treated as external: name()": 2,
+    "treated as external: a.b.name()": 2,
+    "ambiguous: self.name()": 1,
+    "unresolved: chain().name()": 1,
+    "linked to another definition: a.b.name()": 1,
+    "callee not indexed: a.b.name()": 1
+   }
+  },
+  "after": {
+   "files": 279,
+   "true_edges": 536,
+   "recall": 0.582,
+   "judged_edges": 340,
+   "precision": 0.926,
+   "precision_by_confidence": {
+    "guess": [
+     25,
+     0.64
+    ],
+    "inferred": [
+     37,
+     1.0
+    ],
+    "certain": [
+     278,
+     0.942
+    ]
+   },
+   "misses": {
+    "unresolved: value.name()": 137,
+    "ambiguous: value.name()": 37,
+    "ambiguous: a.b.name()": 32,
+    "treated as external: value.name()": 3,
+    "linked to another definition: name()": 3,
+    "ambiguous: chain().name()": 2,
+    "linked to another definition: chain().name()": 2,
+    "treated as external: name()": 2,
+    "treated as external: a.b.name()": 2,
+    "ambiguous: self.name()": 1,
+    "unresolved: chain().name()": 1,
+    "linked to another definition: a.b.name()": 1,
+    "callee not indexed: a.b.name()": 1
+   }
+  }
+ },
+ "flask": {
+  "commit": "49943b5a94",
+  "held_out": false,
+  "before": {
+   "files": 83,
+   "true_edges": 800,
+   "recall": 0.738,
+   "judged_edges": 719,
+   "precision": 0.924,
+   "precision_by_confidence": {
+    "guess": [
+     245,
+     0.841
+    ],
+    "inferred": [
+     0,
+     0.0
+    ],
+    "certain": [
+     474,
+     0.966
+    ]
+   },
+   "misses": {
+    "unresolved: value.name()": 127,
+    "ambiguous: value.name()": 48,
+    "ambiguous: a.b.name()": 26,
+    "treated as external: chain().name()": 2,
+    "treated as external: value.name()": 2,
+    "linked to another definition: a.b.name()": 2,
+    "linked to another definition: super.name()": 1,
+    "ambiguous: self.name()": 1,
+    "linked to another definition: value.name()": 1
+   }
+  },
+  "after": {
+   "files": 83,
+   "true_edges": 800,
+   "recall": 0.955,
+   "judged_edges": 889,
+   "precision": 0.943,
+   "precision_by_confidence": {
+    "guess": [
+     122,
+     0.697
+    ],
+    "inferred": [
+     0,
+     0.0
+    ],
+    "certain": [
+     767,
+     0.982
+    ]
+   },
+   "misses": {
+    "ambiguous: a.b.name()": 16,
+    "ambiguous: value.name()": 13,
+    "treated as external: chain().name()": 2,
+    "treated as external: value.name()": 2,
+    "ambiguous: self.name()": 1,
+    "linked to another definition: a.b.name()": 1,
+    "linked to another definition: value.name()": 1
+   }
+  }
+ },
+ "httpx": {
+  "commit": "e347fb5e93",
+  "held_out": false,
+  "before": {
+   "files": 60,
+   "true_edges": 842,
+   "recall": 0.626,
+   "judged_edges": 614,
+   "precision": 0.992,
+   "precision_by_confidence": {
+    "guess": [
+     125,
+     0.992
+    ],
+    "inferred": [
+     0,
+     0.0
+    ],
+    "certain": [
+     489,
+     0.992
+    ]
+   },
+   "misses": {
+    "ambiguous: value.name()": 281,
+    "unresolved: value.name()": 16,
+    "ambiguous: a.b.name()": 6,
+    "treated as external: value.name()": 4,
+    "unresolved: super.name()": 4,
+    "ambiguous: chain().name()": 3,
+    "linked to another definition: a.b.name()": 1
+   }
+  },
+  "after": {
+   "files": 60,
+   "true_edges": 842,
+   "recall": 0.962,
+   "judged_edges": 898,
+   "precision": 0.993,
+   "precision_by_confidence": {
+    "guess": [
+     4,
+     0.75
+    ],
+    "inferred": [
+     0,
+     0.0
+    ],
+    "certain": [
+     894,
+     0.994
+    ]
+   },
+   "misses": {
+    "ambiguous: value.name()": 15,
+    "treated as external: value.name()": 11,
+    "ambiguous: a.b.name()": 5,
+    "linked to another definition: a.b.name()": 1
+   }
+  }
+ },
+ "requests": {
+  "commit": "c184a0aa73",
+  "held_out": true,
+  "before": {
+   "files": 19,
+   "true_edges": 199,
+   "recall": 0.99,
+   "judged_edges": 201,
+   "precision": 0.98,
+   "precision_by_confidence": {
+    "guess": [
+     1,
+     0.0
+    ],
+    "inferred": [
+     3,
+     1.0
+    ],
+    "certain": [
+     197,
+     0.985
+    ]
+   },
+   "misses": {
+    "ambiguous: value.name()": 2
+   }
+  },
+  "after": {
+   "files": 19,
+   "true_edges": 199,
+   "recall": 0.99,
+   "judged_edges": 201,
+   "precision": 0.98,
+   "precision_by_confidence": {
+    "guess": [
+     1,
+     0.0
+    ],
+    "inferred": [
+     3,
+     1.0
+    ],
+    "certain": [
+     197,
+     0.985
+    ]
+   },
+   "misses": {
+    "ambiguous: value.name()": 2
+   }
+  }
+ },
+ "zod": {
+  "commit": "43ef1883df",
+  "held_out": true,
+  "before": {
+   "files": 337,
+   "true_edges": 4872,
+   "recall": 0.319,
+   "judged_edges": 1911,
+   "precision": 0.931,
+   "precision_by_confidence": {
+    "guess": [
+     103,
+     0.602
+    ],
+    "inferred": [
+     94,
+     0.734
+    ],
+    "certain": [
+     1714,
+     0.961
+    ]
+   },
+   "misses": {
+    "treated as external: value.name()": 1318,
+    "treated as external: chain().name()": 721,
+    "unresolved: value.name()": 393,
+    "ambiguous: chain().name()": 384,
+    "ambiguous: value.name()": 146,
+    "treated as external: a.b.name()": 93,
+    "ambiguous: self.name()": 88,
+    "treated as external: name()": 44,
+    "ambiguous: a.b.name()": 42,
+    "linked to another definition: value.name()": 35,
+    "linked to another definition: a.b.name()": 18,
+    "linked to another definition: name()": 17,
+    "linked to another definition: chain().name()": 13,
+    "unresolved: a.b.name()": 2,
+    "unresolved: chain().name()": 2,
+    "unresolved: name()": 1
+   }
+  },
+  "after": {
+   "files": 337,
+   "true_edges": 4872,
+   "recall": 0.825,
+   "judged_edges": 4679,
+   "precision": 0.967,
+   "precision_by_confidence": {
+    "guess": [
+     100,
+     0.59
+    ],
+    "inferred": [
+     92,
+     0.793
+    ],
+    "certain": [
+     4487,
+     0.979
+    ]
+   },
+   "misses": {
+    "ambiguous: chain().name()": 360,
+    "ambiguous: value.name()": 166,
+    "ambiguous: self.name()": 88,
+    "unresolved: value.name()": 61,
+    "ambiguous: a.b.name()": 47,
+    "treated as external: name()": 43,
+    "treated as external: value.name()": 21,
+    "treated as external: a.b.name()": 17,
+    "linked to another definition: name()": 17,
+    "unresolved: a.b.name()": 9,
+    "linked to another definition: value.name()": 8,
+    "linked to another definition: a.b.name()": 8,
+    "unresolved: chain().name()": 6,
+    "unresolved: name()": 1,
+    "treated as external: chain().name()": 1,
+    "linked to another definition: chain().name()": 1
+   }
+  }
+ },
+ "ripgrep": {
+  "commit": "496a9db8af",
+  "held_out": true,
+  "before": {
+   "files": 103,
+   "true_edges": 5859,
+   "recall": 0.645,
+   "judged_edges": 4040,
+   "precision": 0.936,
+   "precision_by_confidence": {
+    "guess": [
+     344,
+     0.799
+    ],
+    "inferred": [
+     221,
+     0.362
+    ],
+    "certain": [
+     3475,
+     0.986
+    ]
+   },
+   "misses": {
+    "ambiguous: chain().name()": 620,
+    "ambiguous: value.name()": 262,
+    "linked to another definition: Path::name()": 238,
+    "treated as external: value.name()": 236,
+    "treated as external: Path::name()": 192,
+    "treated as external: chain().name()": 178,
+    "unresolved: chain().name()": 156,
+    "unresolved: value.name()": 104,
+    "ambiguous: a.b.name()": 24,
+    "linked to another definition: chain().name()": 17,
+    "linked to another definition: a.b.name()": 15,
+    "linked to another definition: value.name()": 12,
+    "unresolved: Path::name()": 10,
+    "treated as external: name()": 8,
+    "unresolved: a.b.name()": 5,
+    "linked to another definition: self.name()": 1,
+    "ambiguous: name()": 1,
+    "linked to another definition: name()": 1
+   }
+  },
+  "after": {
+   "files": 103,
+   "true_edges": 5859,
+   "recall": 0.728,
+   "judged_edges": 4510,
+   "precision": 0.946,
+   "precision_by_confidence": {
+    "guess": [
+     378,
+     0.817
+    ],
+    "inferred": [
+     180,
+     0.278
+    ],
+    "certain": [
+     3952,
+     0.989
+    ]
+   },
+   "misses": {
+    "ambiguous: chain().name()": 622,
+    "ambiguous: value.name()": 394,
+    "unresolved: chain().name()": 159,
+    "unresolved: value.name()": 118,
+    "linked to another definition: Path::name()": 111,
+    "treated as external: Path::name()": 48,
+    "treated as external: value.name()": 40,
+    "unresolved: Path::name()": 29,
+    "ambiguous: a.b.name()": 26,
+    "linked to another definition: a.b.name()": 15,
+    "linked to another definition: chain().name()": 13,
+    "linked to another definition: value.name()": 11,
+    "unresolved: a.b.name()": 5,
+    "linked to another definition: self.name()": 1,
+    "treated as external: chain().name()": 1,
+    "ambiguous: name()": 1,
+    "linked to another definition: name()": 1
+   }
+  }
+ },
+ "ast-grep": {
+  "commit": "bd835565ba",
+  "held_out": false,
+  "before": {
+   "files": 157,
+   "true_edges": 5181,
+   "recall": 0.686,
+   "judged_edges": 3844,
+   "precision": 0.927,
+   "precision_by_confidence": {
+    "guess": [
+     363,
+     0.749
+    ],
+    "inferred": [
+     181,
+     0.746
+    ],
+    "certain": [
+     3300,
+     0.957
+    ]
+   },
+   "misses": {
+    "ambiguous: value.name()": 388,
+    "unresolved: value.name()": 256,
+    "ambiguous: chain().name()": 152,
+    "treated as external: value.name()": 141,
+    "treated as external: Path::name()": 122,
+    "treated as external: name()": 110,
+    "unresolved: a.b.name()": 107,
+    "treated as external: chain().name()": 63,
+    "unresolved: name()": 61,
+    "unresolved: chain().name()": 55,
+    "ambiguous: a.b.name()": 33,
+    "linked to another definition: a.b.name()": 27,
+    "unresolved: Path::name()": 26,
+    "linked to another definition: value.name()": 26,
+    "treated as external: a.b.name()": 16,
+    "linked to another definition: chain().name()": 15,
+    "callee not indexed: value.name()": 13,
+    "linked to another definition: Path::name()": 9,
+    "unresolved: self.name()": 6,
+    "linked to another definition: self.name()": 1
+   }
+  },
+  "after": {
+   "files": 157,
+   "true_edges": 5181,
+   "recall": 0.727,
+   "judged_edges": 4042,
+   "precision": 0.934,
+   "precision_by_confidence": {
+    "guess": [
+     356,
+     0.744
+    ],
+    "inferred": [
+     30,
+     1.0
+    ],
+    "certain": [
+     3656,
+     0.952
+    ]
+   },
+   "misses": {
+    "ambiguous: value.name()": 404,
+    "unresolved: value.name()": 265,
+    "ambiguous: chain().name()": 152,
+    "treated as external: value.name()": 109,
+    "unresolved: a.b.name()": 107,
+    "unresolved: name()": 61,
+    "unresolved: chain().name()": 55,
+    "treated as external: chain().name()": 52,
+    "treated as external: Path::name()": 38,
+    "ambiguous: a.b.name()": 34,
+    "linked to another definition: a.b.name()": 27,
+    "unresolved: Path::name()": 24,
+    "linked to another definition: value.name()": 20,
+    "treated as external: name()": 17,
+    "treated as external: a.b.name()": 15,
+    "callee not indexed: value.name()": 13,
+    "linked to another definition: chain().name()": 13,
+    "unresolved: self.name()": 7,
+    "linked to another definition: Path::name()": 1,
+    "linked to another definition: self.name()": 1
+   }
+  }
+ }
+}
