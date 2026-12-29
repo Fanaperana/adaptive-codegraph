@@ -345,7 +345,7 @@ impl TreeSitterExtractor {
                 });
                 continue;
             }
-            if path.is_some() || module.is_some() {
+            if path.is_some() || module.is_some() || !items.is_empty() {
                 let line = m.captures[0].node.start_position().row as u32;
                 if let Some(module) = module {
                     let p = strip_quotes(&text(module, src));
@@ -356,7 +356,9 @@ impl TreeSitterExtractor {
                         item: None,
                         line,
                     });
-                } else if let Some(path) = path {
+                } else {
+                    // Without a path, the item is one of this file.
+                    let path = path.unwrap_or_default();
                     if let Some(d) = default {
                         // `import x from "./m"` binds m's default export.
                         result.imports.push(Import {

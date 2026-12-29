@@ -208,14 +208,30 @@ enum ImportTarget {
     Unknown,
 }
 
+/// A type by name and, when several project types share that name, the file
+/// that defines the one meant.
+#[derive(Clone, Debug, PartialEq)]
+struct TypeName {
+    name: String,
+    home: Option<usize>,
+}
+
 /// The inferred type of a receiver expression.
 #[derive(Clone, Debug)]
 enum RecvType {
     /// A named type (may or may not be defined in the project).
-    Type(String),
+    Type(TypeName),
     Module(Vec<usize>),
     External,
     Unknown,
+}
+
+/// What is known about the type of a field.
+enum FieldType<'a> {
+    /// As written, and the symbol it is written on.
+    Declared(String, SymbolId),
+    /// `self.x = make()`: the type of the assigned value.
+    Assigned(&'a Binding),
 }
 
 /// Outcome of resolving one reference.
@@ -257,10 +273,10 @@ pub struct Resolver<'a> {
     methods: AHashMap<&'a str, Vec<SymbolId>>,
     /// (scope, name) → binding.
     bindings: AHashMap<(SymbolId, &'a str), &'a Binding>,
-    /// (owner type, attribute) → `self.x = ...` / `this.x = ...` binding.
-    attrs: AHashMap<(String, String), &'a Binding>,
-    /// Type name → direct supertype names.
-    supers: AHashMap<String, Vec<String>>,
+    /// (owner type, attribute) → `self.x = ...` / `this.x = ...` bindings.
+    attrs: AHashMap<(String, String), Vec<&'a Binding>>,
+    /// Type name → direct supertypes, with the file that declares each link.
+    supers: AHashMap<String, Vec<(usize, TypeName)>>,
     /// file → local name → import target.
     imports: Vec<AHashMap<&'a str, ImportTarget>>,
     /// file → glob-imported modules.
@@ -337,13 +353,13 @@ impl<'a> Resolver<'a> {
         }
 
         // `self.x = ...` / `this.x = ...` become attributes of the enclosing type.
-        let mut attrs = AHashMap::new();
+        let mut attrs: AHashMap<(String, String), Vec<&Binding>> = AHashMap::new();
         for f in facts.values() {
             for b in &f.bindings {
                 let Some((obj, attr)) = b.name.split_once('.') else { continue };
                 if SELF_NAMES.contains(&obj) && is_ident(attr) {
                     if let Some(owner) = r.enclosing_type(b.scope) {
-                        attrs.entry((owner.to_string(), attr.to_string())).or_insert(b);
+                        attrs.entry((owner.to_string(), attr.to_string())).or_default().push(b);
                     }
                 }
             }
@@ -364,6 +380,9 @@ impl<'a> Resolver<'a> {
                     }
                     continue;
                 }
+                if imp.path.is_empty() {
+                    continue; // `export { a as b }`: a name for others, not for this file
+                }
                 let t = r.resolve_import(fi, imp, 0);
                 map.insert(imp.local.as_str(), t);
             }
@@ -374,24 +393,29 @@ impl<'a> Resolver<'a> {
         r.globs = globs;
 
         // Supertypes, from `inherits` / `implements` references.
-        let mut supers: AHashMap<String, Vec<String>> = AHashMap::new();
+        let mut supers: AHashMap<String, Vec<(usize, TypeName)>> = AHashMap::new();
         for (fi, info) in r.files.iter().enumerate() {
             for rf in &info.facts.refs {
                 if !is_super_kind(&rf.kind) {
                     continue;
                 }
                 let Some(from) = r.sym(rf.from) else { continue };
-                let child = from.name.clone();
                 let parent = match r.resolve_type_ref(fi, rf) {
-                    Target::Sym(id, _) => r.sym(id).map(|s| s.name.clone()),
+                    Target::Sym(id, _) if id == rf.from => continue,
+                    Target::Sym(id, _) => r.sym(id).map(|s| r.type_defined_by(s)),
                     _ => None,
-                }
-                .unwrap_or_else(|| rf.name.clone());
-                if parent != child {
-                    let v = supers.entry(child).or_default();
-                    if !v.contains(&parent) {
-                        v.push(parent);
-                    }
+                };
+                let parent = match parent {
+                    Some(p) => p,
+                    None if rf.name == from.name => continue,
+                    None => TypeName {
+                        name: rf.name.clone(),
+                        home: None,
+                    },
+                };
+                let v = supers.entry(from.name.clone()).or_default();
+                if !v.iter().any(|(f, p)| *f == fi && *p == parent) {
+                    v.push((fi, parent));
                 }
             }
         }
@@ -514,8 +538,8 @@ impl<'a> Resolver<'a> {
             }
             // Derived: method overrides / implements a supertype method.
             if s.kind == "method" {
-                if let Some(owner) = s.owner() {
-                    if let Some(target) = self.find_in_supers(owner, &s.name) {
+                if let Some(owner) = self.self_type(s.id) {
+                    if let Some(target) = self.find_in_supers(&owner, &s.name) {
                         out.push((s.id, target, "overrides".into(), 3, s.span.start_line));
                     }
                 }
@@ -604,6 +628,19 @@ impl<'a> Resolver<'a> {
             .collect()
     }
 
+    /// Symbols that `module.name` can mean: defined in the module, or
+    /// re-exported by it.
+    fn module_member(&self, files: &[usize], name: &str) -> Vec<SymbolId> {
+        let own = self.top_level_in(files, name);
+        if !own.is_empty() {
+            return own;
+        }
+        match self.find_exported(files, name, 0) {
+            Some(ImportTarget::Symbol(id)) => vec![id],
+            _ => Vec::new(),
+        }
+    }
+
     /// Direct members of type `owner` called `name` that can be called.
     fn callable_members(&self, owner: &str, name: &str) -> Vec<SymbolId> {
         let Some(v) = self.members.get(&(owner, name)) else {
@@ -619,30 +656,39 @@ impl<'a> Resolver<'a> {
             .collect()
     }
 
+    /// Direct supertypes of `owner`.
+    fn direct_supers(&self, owner: &TypeName) -> Vec<TypeName> {
+        let Some(all) = self.supers.get(&owner.name) else {
+            return Vec::new();
+        };
+        let mut out: Vec<TypeName> = Vec::new();
+        for (file, parent) in all {
+            if self.belongs_to(owner, *file) && !out.contains(parent) {
+                out.push(parent.clone());
+            }
+        }
+        out
+    }
+
     /// Supertypes of `owner`, nearest first (breadth-first, cycle-safe).
-    fn supertypes(&self, owner: &str) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        let mut queue: std::collections::VecDeque<String> = self.supers.get(owner).cloned().unwrap_or_default().into();
+    fn supertypes(&self, owner: &TypeName) -> Vec<TypeName> {
+        let mut out: Vec<TypeName> = Vec::new();
+        let mut queue: std::collections::VecDeque<TypeName> = self.direct_supers(owner).into();
         while let Some(t) = queue.pop_front() {
-            if t == owner || out.contains(&t) || out.len() > 32 {
+            if t == *owner || out.contains(&t) || out.len() > 32 {
                 continue;
             }
-            if let Some(next) = self.supers.get(&t) {
-                queue.extend(next.iter().cloned());
-            }
+            queue.extend(self.direct_supers(&t));
             out.push(t);
         }
         out
     }
 
     /// A callable member `name` in one of `owner`'s supertypes.
-    fn find_in_supers(&self, owner: &str, name: &str) -> Option<SymbolId> {
-        for t in self.supertypes(owner) {
-            if let Some(&id) = self.callable_members(&t, name).first() {
-                return Some(id);
-            }
-        }
-        None
+    fn find_in_supers(&self, owner: &TypeName, name: &str) -> Option<SymbolId> {
+        self.supertypes(owner)
+            .iter()
+            .find_map(|t| self.members_of_home(t, self.callable_members(&t.name, name)).first().copied())
     }
 
     /// Pick from candidates: prefer the caller's file, then its directory.
@@ -707,7 +753,7 @@ impl<'a> Resolver<'a> {
         }
         for files in &self.globs[fi] {
             let c: Vec<SymbolId> = self
-                .top_level_in(files, name)
+                .module_member(files, name)
                 .into_iter()
                 .filter(|id| self.sym(*id).map(|s| self.acceptable(s, tk)).unwrap_or(false))
                 .collect();
@@ -765,12 +811,16 @@ impl<'a> Resolver<'a> {
 
         match last {
             "Self" => {
-                return match self.enclosing_type(from) {
-                    Some(t) => self.member_of(fi, t, name),
+                return match self.self_type(from) {
+                    Some(t) => self.member_of(fi, &t, name),
                     None => Target::Unknown,
                 }
             }
             "self" | "crate" | "super" if segs.len() == 1 => {
+                let c = self.module_member(&self.resolve_module(fi, last), name);
+                if !c.is_empty() {
+                    return self.pick(fi, &c, confidence::CERTAIN);
+                }
                 return self.resolve_plain(fi, from, name, tk, depth);
             }
             _ => {}
@@ -779,7 +829,7 @@ impl<'a> Resolver<'a> {
         if segs.len() == 1 {
             match self.imports[fi].get(last) {
                 Some(ImportTarget::Module(files)) => {
-                    let c = self.top_level_in(files, name);
+                    let c = self.module_member(files, name);
                     return if c.is_empty() {
                         Target::Unknown
                     } else {
@@ -789,7 +839,7 @@ impl<'a> Resolver<'a> {
                 Some(ImportTarget::Symbol(id)) => {
                     if let Some(s) = self.sym(*id) {
                         if s.is_type() {
-                            return self.member_of(fi, &s.name, name);
+                            return self.member_of(fi, &self.type_defined_by(s), name);
                         }
                     }
                     return Target::Unknown;
@@ -800,12 +850,24 @@ impl<'a> Resolver<'a> {
         }
 
         if self.types.contains_key(last) {
-            return self.member_of(fi, last, name);
+            // `a::b::Type::f`: the path says which `Type`.
+            let files = match segs.len() {
+                1 => Vec::new(),
+                n => self.resolve_module(fi, &segs[..n - 1].join("::")),
+            };
+            for id in self.module_member(&files, last) {
+                if let Some(s) = self.sym(id).filter(|s| s.is_type()) {
+                    return self.member_of(fi, &self.type_defined_by(s), name);
+                }
+            }
+            if let RecvType::Type(t) = self.type_named(fi, from, last.to_string()) {
+                return self.member_of(fi, &t, name);
+            }
         }
 
         let files = self.resolve_module(fi, &segs.join("::"));
         if !files.is_empty() {
-            let c = self.top_level_in(&files, name);
+            let c = self.module_member(&files, name);
             return if c.is_empty() {
                 Target::Unknown
             } else {
@@ -815,20 +877,101 @@ impl<'a> Resolver<'a> {
         Target::External
     }
 
+    /// Files that define a type called `name` (not only an `impl` for it).
+    fn defining_files(&self, name: &str) -> Vec<usize> {
+        let mut out: Vec<usize> = Vec::new();
+        for id in self.types.get(name).into_iter().flatten() {
+            if let (Some(s), Some(f)) = (self.sym(*id), self.file_of(id)) {
+                if s.kind != "impl" && !out.contains(&f) {
+                    out.push(f);
+                }
+            }
+        }
+        out
+    }
+
+    /// The type that `name` means in `scope` of file `fi`.
+    fn type_named(&self, fi: usize, scope: SymbolId, name: String) -> RecvType {
+        let home = match self.defining_files(&name).len() {
+            0 | 1 => None,
+            _ => match self.resolve_type_name(fi, scope, &name) {
+                Target::Sym(id, _) => self.file_of(&id),
+                _ => None,
+            },
+        };
+        RecvType::Type(TypeName { name, home })
+    }
+
+    /// The type that a type symbol defines.
+    fn type_defined_by(&self, s: &Symbol) -> TypeName {
+        let files = self.defining_files(&s.name);
+        TypeName {
+            name: s.name.clone(),
+            home: self.file_of(&s.id).filter(|f| files.len() > 1 && files.contains(f)),
+        }
+    }
+
+    /// The type around `scope`, i.e. `self`.
+    fn self_type(&self, scope: SymbolId) -> Option<TypeName> {
+        let name = self.enclosing_type(scope)?.to_string();
+        let files = self.defining_files(&name);
+        let here = self.file_of(&scope)?;
+        let home = match files.len() {
+            0 | 1 => None,
+            _ if files.contains(&here) => Some(here),
+            // An `impl` in another file than its type.
+            _ => match self.resolve_type_name(here, scope, &name) {
+                Target::Sym(id, _) => self.file_of(&id),
+                _ => None,
+            },
+        };
+        Some(TypeName { name, home })
+    }
+
+    /// Whether code in `file` about a type called `owner.name` can be about
+    /// this one, and not about another type with the same name.
+    fn belongs_to(&self, owner: &TypeName, file: usize) -> bool {
+        let Some(home) = owner.home else { return true };
+        // An `impl` block can stand in another file of the same package.
+        file == home || (!self.defining_files(&owner.name).contains(&file) && self.package_dir(file) == self.package_dir(home))
+    }
+
+    /// Drop members that belong to another type with the same name.
+    fn members_of_home(&self, owner: &TypeName, mut members: Vec<SymbolId>) -> Vec<SymbolId> {
+        if owner.home.is_some() {
+            members.retain(|id| self.file_of(id).is_some_and(|f| self.belongs_to(owner, f)));
+        }
+        members
+    }
+
+    /// Folder of the innermost declared package that holds file `fi`.
+    fn package_dir(&self, fi: usize) -> &str {
+        let dir = &self.files[fi].dir;
+        self.packages
+            .iter()
+            .map(|p| p.dir.as_str())
+            .filter(|d| d.is_empty() || dir == d || dir.strip_prefix(d).is_some_and(|r| r.starts_with('/')))
+            .max_by_key(|d| d.len())
+            .unwrap_or("")
+    }
+
     /// Callable member `name` of a named type (or of its supertypes).
-    fn member_of(&self, fi: usize, owner: &str, name: &str) -> Target {
-        let c = self.callable_members(owner, name);
+    fn member_of(&self, fi: usize, owner: &TypeName, name: &str) -> Target {
+        let c = self.members_of_home(owner, self.callable_members(&owner.name, name));
+        // Several types with this name, and no way to tell which one is meant.
+        let unsure = owner.home.is_none() && self.defining_files(&owner.name).len() > 1;
+        let top = if unsure { confidence::INFERRED } else { confidence::CERTAIN };
         if !c.is_empty() {
             // Several hits usually means the same type split over impl blocks.
-            return match self.pick(fi, &c, confidence::CERTAIN) {
+            return match self.pick(fi, &c, top) {
                 Target::Ambiguous => Target::Sym(c[0], confidence::INFERRED),
                 t => t,
             };
         }
         if let Some(id) = self.find_in_supers(owner, name) {
-            return Target::Sym(id, confidence::CERTAIN);
+            return Target::Sym(id, top);
         }
-        if self.types.contains_key(owner) {
+        if self.types.contains_key(owner.name.as_str()) {
             Target::Unknown // project type, member not found (external base, macro, ...)
         } else {
             Target::External
@@ -842,7 +985,7 @@ impl<'a> Resolver<'a> {
             RecvType::Type(t) => self.member_of(fi, &t, name),
             RecvType::Module(files) => {
                 let c: Vec<SymbolId> = self
-                    .top_level_in(&files, name)
+                    .module_member(&files, name)
                     .into_iter()
                     .filter(|id| self.sym(*id).map(|s| self.acceptable(s, None)).unwrap_or(false))
                     .collect();
@@ -876,15 +1019,15 @@ impl<'a> Resolver<'a> {
         let e = e.strip_prefix('(').and_then(|x| x.strip_suffix(')')).unwrap_or(e).trim();
 
         if SELF_NAMES.contains(&e) {
-            return match self.enclosing_type(from) {
-                Some(t) => RecvType::Type(t.to_string()),
+            return match self.self_type(from) {
+                Some(t) => RecvType::Type(t),
                 None => RecvType::Unknown,
             };
         }
         // `super()` (Python), `super` (JS/TS/Java): the first supertype.
         if e == "super" || e.starts_with("super(") {
-            return match self.enclosing_type(from).map(|t| self.supertypes(t)) {
-                Some(s) if !s.is_empty() => RecvType::Type(s[0].clone()),
+            return match self.self_type(from).and_then(|t| self.supertypes(&t).into_iter().next()) {
+                Some(t) => RecvType::Type(t),
                 _ => RecvType::Unknown,
             };
         }
@@ -897,7 +1040,7 @@ impl<'a> Resolver<'a> {
                 Some(ImportTarget::Module(files)) => return RecvType::Module(files.clone()),
                 Some(ImportTarget::Symbol(id)) => {
                     return match self.sym(*id) {
-                        Some(s) if s.is_type() => RecvType::Type(s.name.clone()),
+                        Some(s) if s.is_type() => RecvType::Type(self.type_defined_by(s)),
                         _ => RecvType::Unknown,
                     }
                 }
@@ -905,7 +1048,7 @@ impl<'a> Resolver<'a> {
                 _ => {}
             }
             if self.types.contains_key(e) {
-                return RecvType::Type(e.to_string());
+                return self.type_named(fi, from, e.to_string());
             }
             if let Some(files) = self.module_files.get(e) {
                 if self.files[fi].profile.module_mode == "directory" || self.files[fi].facts.lang == "rust" {
@@ -933,13 +1076,14 @@ impl<'a> Resolver<'a> {
             if is_ident(field) && !head.contains(['(', '[']) || head.starts_with("super(") {
                 return match self.type_of(fi, from, head, depth + 1) {
                     RecvType::Type(t) => self.field_type(fi, &t, field, depth + 1),
-                    RecvType::Module(files) => {
-                        let c = self.top_level_in(&files, field);
-                        match c.first().and_then(|id| self.sym(*id)) {
-                            Some(s) if s.is_type() => RecvType::Type(s.name.clone()),
+                    RecvType::Module(files) => match self.find_exported(&files, field, 0) {
+                        Some(ImportTarget::Module(files)) => RecvType::Module(files),
+                        Some(ImportTarget::Symbol(id)) => match self.sym(id) {
+                            Some(s) if s.is_type() => RecvType::Type(self.type_defined_by(s)),
                             _ => RecvType::Unknown,
-                        }
-                    }
+                        },
+                        _ => RecvType::Unknown,
+                    },
                     RecvType::External => RecvType::External,
                     RecvType::Unknown => RecvType::Unknown,
                 };
@@ -949,38 +1093,42 @@ impl<'a> Resolver<'a> {
     }
 
     /// Declared (raw) type of field `field` on `owner` or its supertypes.
-    fn field_raw_type(&self, owner: &str, field: &str) -> Option<(String, Option<&'a Binding>)> {
-        let mut chain = vec![owner.to_string()];
+    fn field_raw_type(&self, owner: &TypeName, field: &str) -> Option<FieldType<'a>> {
+        let mut chain = vec![owner.clone()];
         chain.extend(self.supertypes(owner));
         for t in &chain {
-            if let Some(c) = self.members.get(&(t.as_str(), field)) {
-                for id in c {
+            if let Some(c) = self.members.get(&(t.name.as_str(), field)) {
+                let c = self.members_of_home(t, c.clone());
+                for id in &c {
                     let Some(s) = self.sym(*id) else { continue };
                     if let Some(h) = &s.type_hint {
-                        let h = if h == "Self" { t.clone() } else { h.clone() };
-                        return Some((h, None));
+                        let h = if h == "Self" { t.name.clone() } else { h.clone() };
+                        return Some(FieldType::Declared(h, *id));
                     }
                     // Field initializer: `private x = make()`.
                     if let Some(b) = self.bindings.get(&(s.id, s.name.as_str())) {
-                        return Some((String::new(), Some(*b)));
+                        return Some(FieldType::Assigned(b));
                     }
                 }
             }
-            if let Some(b) = self.attrs.get(&(t.clone(), field.to_string())) {
-                return Some((String::new(), Some(*b)));
+            let attrs = self.attrs.get(&(t.name.clone(), field.to_string()));
+            let mut attrs = attrs.into_iter().flatten();
+            if let Some(b) = attrs.find(|b| self.file_of(&b.scope).is_some_and(|f| self.belongs_to(t, f))) {
+                return Some(FieldType::Assigned(b));
             }
         }
         None
     }
 
-    fn field_type(&self, fi: usize, owner: &str, field: &str, depth: u8) -> RecvType {
+    fn field_type(&self, fi: usize, owner: &TypeName, field: &str, depth: u8) -> RecvType {
         match self.field_raw_type(owner, field) {
-            Some((_, Some(b))) => self.type_of_binding(fi, b, depth + 1),
-            Some((raw, None)) => match normalize_type(&raw) {
-                Some(t) => RecvType::Type(t),
+            Some(FieldType::Assigned(b)) => self.type_of_binding(self.file_of(&b.scope).unwrap_or(fi), b, depth + 1),
+            Some(FieldType::Declared(raw, id)) => match normalize_type(&raw) {
+                // The name means what it means where the field is declared.
+                Some(t) => self.type_named(self.file_of(&id).unwrap_or(fi), id, t),
                 None => RecvType::Unknown,
             },
-            None if self.types.contains_key(owner) => RecvType::Unknown,
+            None if self.types.contains_key(owner.name.as_str()) => RecvType::Unknown,
             None => RecvType::External,
         }
     }
@@ -1014,8 +1162,8 @@ impl<'a> Resolver<'a> {
             return None;
         };
         match self.field_raw_type(&t, field)? {
-            (raw, None) => Some(raw),
-            (_, Some(b)) => b.type_name.clone(),
+            FieldType::Declared(raw, _) => Some(raw),
+            FieldType::Assigned(b) => b.type_name.clone(),
         }
     }
 
@@ -1025,16 +1173,16 @@ impl<'a> Resolver<'a> {
         }
         if let Some(t) = b.type_name.as_deref().and_then(normalize_type) {
             if t == "Self" {
-                return match self.enclosing_type(b.scope) {
-                    Some(t) => RecvType::Type(t.to_string()),
+                return match self.self_type(b.scope) {
+                    Some(t) => RecvType::Type(t),
                     None => RecvType::Unknown,
                 };
             }
-            return RecvType::Type(t);
+            return self.type_named(fi, b.scope, t);
         }
         if let Some(iter) = &b.iter {
             return match self.raw_type_of(fi, b.scope, iter, depth + 1).and_then(|t| element_type(&t)) {
-                Some(t) => RecvType::Type(t),
+                Some(t) => self.type_named(fi, b.scope, t),
                 None => RecvType::Unknown,
             };
         }
@@ -1044,14 +1192,15 @@ impl<'a> Resolver<'a> {
                 Target::Sym(id, _) => {
                     let Some(s) = self.sym(id) else { return RecvType::Unknown };
                     if s.is_type() {
-                        return RecvType::Type(s.name.clone());
+                        return RecvType::Type(self.type_defined_by(s));
                     }
                     match s.type_hint.as_deref().and_then(normalize_type).as_deref() {
-                        Some("Self") => match s.owner() {
-                            Some(o) => RecvType::Type(o.to_string()),
+                        Some("Self") => match self.self_type(id) {
+                            Some(t) => RecvType::Type(t),
                             None => RecvType::Unknown,
                         },
-                        Some(t) => RecvType::Type(t.to_string()),
+                        // The name means what it means where the function is.
+                        Some(t) => self.type_named(self.file_of(&id).unwrap_or(fi), id, t.to_string()),
                         None => RecvType::Unknown,
                     }
                 }
@@ -1099,7 +1248,7 @@ impl<'a> Resolver<'a> {
             _ => {}
         }
         for files in &self.globs[fi] {
-            let c: Vec<SymbolId> = self.top_level_in(files, name).into_iter().filter(|id| is_target(id)).collect();
+            let c: Vec<SymbolId> = self.module_member(files, name).into_iter().filter(|id| is_target(id)).collect();
             if !c.is_empty() {
                 return self.pick(fi, &c, confidence::CERTAIN);
             }
@@ -1127,7 +1276,7 @@ impl<'a> Resolver<'a> {
             };
             if !files.is_empty() {
                 let c: Vec<SymbolId> = self
-                    .top_level_in(&files, &r.name)
+                    .module_member(&files, &r.name)
                     .into_iter()
                     .filter(|id| self.sym(*id).map(|s| s.is_type()).unwrap_or(false))
                     .collect();
@@ -1144,7 +1293,10 @@ impl<'a> Resolver<'a> {
     // ── imports & modules ──────────────────────────────────────────────
 
     fn resolve_import(&self, fi: usize, imp: &Import, depth: u8) -> ImportTarget {
-        let files = self.resolve_module(fi, &imp.path);
+        let files = match imp.path.as_str() {
+            "" => vec![fi],
+            path => self.resolve_module(fi, path),
+        };
         let Some(item) = &imp.item else {
             return if files.is_empty() {
                 ImportTarget::External
@@ -1159,12 +1311,22 @@ impl<'a> Resolver<'a> {
                 if let Some(id) = self.default_export(&files) {
                     return ImportTarget::Symbol(id);
                 }
+                if let Some(t) = self.find_exported(&files, "default", depth) {
+                    return t;
+                }
                 if let Some(t) = self.find_exported(&files, &imp.local, depth) {
                     return t;
                 }
             }
-            if let Some(t) = self.find_exported(&files, item, depth) {
-                return t;
+            // `mod util;` declares a symbol, but `use crate::util;` means the
+            // module's file.
+            let declares_module = |t: &ImportTarget| match t {
+                ImportTarget::Symbol(id) => self.sym(*id).is_some_and(|s| s.kind == "module"),
+                _ => false,
+            };
+            match self.find_exported(&files, item, depth) {
+                Some(t) if !declares_module(&t) => return t,
+                _ => {}
             }
         }
         // `from . import other`, `use crate::util;`: the item is a module.
@@ -1233,6 +1395,13 @@ impl<'a> Resolver<'a> {
             return Vec::new();
         }
 
+        if from.facts.lang == "rust" {
+            let files = self.rust_module(fi, p);
+            if !files.is_empty() {
+                return files;
+            }
+        }
+
         // Relative paths: Python `.x` / `..x`, JS/TS `./x` / `../x`.
         let target = if from.facts.lang == "python" && p.starts_with('.') {
             let dots = p.chars().take_while(|&c| c == '.').count();
@@ -1272,8 +1441,11 @@ impl<'a> Resolver<'a> {
         }
 
         // Otherwise match module segments by suffix.
+        // A dot separates modules in Python, but is part of a JS file name
+        // (`user.service`).
+        let slash_only = matches!(from.facts.lang.as_str(), "javascript" | "typescript" | "tsx");
         let segs: Vec<&str> = p
-            .split([':', '.', '/'])
+            .split(|c| c == '/' || (!slash_only && matches!(c, ':' | '.')))
             .filter(|s| !s.is_empty() && !matches!(*s, "crate" | "self" | "super" | "@" | "~"))
             .collect();
         let Some(last) = segs.last() else { return Vec::new() };
@@ -1298,6 +1470,54 @@ impl<'a> Resolver<'a> {
                 }
                 std::cmp::Ordering::Equal => out.push(f),
                 _ => {}
+            }
+        }
+        out
+    }
+
+    /// Files of a Rust path that starts with `crate`, `self` or `super`.
+    fn rust_module(&self, fi: usize, path: &str) -> Vec<usize> {
+        let mut rest: Vec<&str> = path.split("::").map(str::trim).filter(|s| !s.is_empty()).collect();
+        let mut own = self.files[fi].segs.as_slice();
+        // `src/main.rs` is the crate root, like `src/lib.rs`.
+        let is_main = own.last().is_some_and(|s| s == "main");
+        if is_main {
+            own = &own[..own.len() - 1];
+        }
+        let bases: Vec<&[String]> = match rest.first() {
+            Some(&"crate") => {
+                rest.remove(0);
+                let Some(src) = own.iter().rposition(|s| s == "src") else {
+                    return Vec::new();
+                };
+                vec![&own[..=src]]
+            }
+            Some(&("self" | "super")) => {
+                rest.retain(|s| *s != "self");
+                let up = rest.iter().take_while(|s| **s == "super").count();
+                rest.drain(..up);
+                // Inside an inline `mod tests { .. }`, the first `super` is
+                // this file; the import does not say where it stands.
+                let mut levels = vec![up.saturating_sub(1), up];
+                levels.dedup();
+                levels.into_iter().filter_map(|n| own.get(..own.len().checked_sub(n)?)).collect()
+            }
+            _ => return Vec::new(),
+        };
+        let mut out: Vec<usize> = Vec::new();
+        for base in bases {
+            let target = base
+                .iter()
+                .map(String::as_str)
+                .chain(rest.iter().copied())
+                .collect::<Vec<_>>()
+                .join("/");
+            let main = format!("{target}/main");
+            let roots = [Some(&target), rest.is_empty().then_some(&main)];
+            for f in roots.into_iter().flatten().filter_map(|t| self.modpath_files.get(t)).flatten() {
+                if self.files[*f].facts.lang == "rust" && !out.contains(f) {
+                    out.push(*f);
+                }
             }
         }
         out
@@ -1378,9 +1598,14 @@ fn module_segments(file: &str, profile: &LangProfile) -> (String, Vec<String>) {
     let mut segs: Vec<String> = dir.split('/').filter(|s| !s.is_empty()).map(String::from).collect();
     if profile.module_mode != "directory" {
         let name = file.rsplit('/').next().unwrap_or(file);
-        let stem = name.split('.').next().unwrap_or(name).to_string();
-        if !MODULE_INDEX_NAMES.contains(&stem.as_str()) {
-            segs.push(stem);
+        // Only the extension goes: `user.service.ts` is imported as
+        // `./user.service`.
+        let stem = match strip_known_ext(name) {
+            Some(stem) => stem,
+            None => name.split('.').next().unwrap_or(name),
+        };
+        if !MODULE_INDEX_NAMES.contains(&stem) {
+            segs.push(stem.to_string());
         }
     }
     (dir, segs)
@@ -1415,17 +1640,15 @@ fn normalize_path(p: &str) -> String {
     out.join("/")
 }
 
-fn strip_ext(p: &str) -> String {
+fn strip_known_ext(p: &str) -> Option<&str> {
     const EXTS: &[&str] = &[
         ".d.ts", ".tsx", ".ts", ".jsx", ".js", ".mjs", ".cjs", ".py", ".rs", ".go", ".c", ".h",
     ];
-    let mut s = p.to_string();
-    for e in EXTS {
-        if let Some(x) = s.strip_suffix(e) {
-            s = x.to_string();
-            break;
-        }
-    }
+    EXTS.iter().find_map(|e| p.strip_suffix(e))
+}
+
+fn strip_ext(p: &str) -> String {
+    let s = strip_known_ext(p).unwrap_or(p).to_string();
     // `pkg/index` and `pkg/__init__` are the package itself.
     for idx in MODULE_INDEX_NAMES {
         if let Some(x) = s.strip_suffix(&format!("/{idx}")) {
@@ -1487,6 +1710,8 @@ mod tests {
         assert_eq!(module_segments("src/store.rs", &p).1, vec!["src", "store"]);
         assert_eq!(module_segments("src/store/mod.rs", &p).1, vec!["src", "store"]);
         assert_eq!(module_segments("app/__init__.py", &p).1, vec!["app"]);
+        assert_eq!(module_segments("app/user.service.ts", &p).1, vec!["app", "user.service"]);
+        assert_eq!(module_segments("app/types.d.ts", &p).1, vec!["app", "types"]);
     }
 
     #[test]

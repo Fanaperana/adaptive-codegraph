@@ -48,6 +48,10 @@
 (export_statement (export_clause (export_specifier name: (identifier) @import.name !alias)) source: (string) @import.path)
 (export_statement (export_clause (export_specifier name: (identifier) @import.name alias: (identifier) @import.alias)) source: (string) @import.path)
 (export_statement "*" source: (string) @import.glob)
+; export * as ns from './mod'
+(export_statement (namespace_export (identifier) @import.alias) source: (string) @import.module)
+; export { local as Name }: no path, so the item is in this file
+(export_statement (export_clause (export_specifier name: (identifier) @import.name alias: (_) @import.alias)) !source)
 
 ; ── Fields and loop variables ───────────────────────────────────────────
 

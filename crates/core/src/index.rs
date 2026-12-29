@@ -15,7 +15,7 @@ use crate::model::{FileFacts, SymbolId};
 use crate::search::SearchIndex;
 use crate::store::{Store, FORMAT_VERSION};
 use rayon::prelude::*;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -249,7 +249,7 @@ pub fn update_index(
 
     // Resolve the whole project.
     let t_resolve = std::time::Instant::now();
-    let packages = detect_packages(config, base);
+    let packages = detect_packages(base, facts.keys());
     let store = Store::from_facts_with_packages(facts, registry.profiles(), packages);
     timing("resolve", t_resolve);
     tracing::info!(
@@ -353,33 +353,26 @@ pub(crate) fn timing(phase: &str, t: std::time::Instant) {
 }
 
 /// Find package roots from manifests: `Cargo.toml` (crate names),
-/// `go.mod` (module path) and `package.json` (package name).
-pub fn detect_packages(config: &Config, base: &Path) -> Vec<crate::resolve::Package> {
-    let mut out = Vec::new();
-    let walker = ignore::WalkBuilder::new(base)
-        .hidden(true)
-        .git_ignore(true)
-        .require_git(false)
-        .max_depth(Some(6))
-        .filter_entry(|e| {
-            let n = e.file_name().to_string_lossy();
-            n != "node_modules" && n != "target" && n != "vendor"
-        })
-        .build();
-    let index_dir = base.join(&config.index_dir);
-    for entry in walker.flatten() {
-        let path = entry.path();
-        if path.starts_with(&index_dir) {
-            continue;
+/// `go.mod` (module path) and `package.json` (package name), in every folder
+/// at or above an indexed file. Git-ignored manifests count too: some
+/// projects ignore `package.json` in packages where it is generated.
+pub fn detect_packages<'a>(base: &Path, files: impl Iterator<Item = &'a String>) -> Vec<crate::resolve::Package> {
+    let mut dirs: BTreeSet<&str> = BTreeSet::from([""]);
+    for file in files {
+        let mut dir = file.as_str();
+        while let Some((parent, _)) = dir.rsplit_once('/') {
+            if !dirs.insert(parent) {
+                break;
+            }
+            dir = parent;
         }
-        let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
+    }
+    let mut out = Vec::new();
+    for (dir, fname) in dirs.iter().flat_map(|d| ["Cargo.toml", "go.mod", "package.json"].map(|f| (*d, f))) {
+        let Ok(text) = std::fs::read_to_string(base.join(dir).join(fname)) else {
             continue;
         };
-        if !matches!(fname, "Cargo.toml" | "go.mod" | "package.json") {
-            continue;
-        }
-        let dir = path.parent().map(|d| rel_path(base, d)).unwrap_or_default();
-        let Ok(text) = std::fs::read_to_string(path) else { continue };
+        let dir = dir.to_string();
         match fname {
             "Cargo.toml" => {
                 if let Ok(v) = text.parse::<toml::Table>() {
