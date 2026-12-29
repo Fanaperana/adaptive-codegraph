@@ -50,11 +50,15 @@ impl SearchIndex {
         let dir = index_dir.join("tantivy");
         let version_file = dir.join("schema_version");
         let current = std::fs::read_to_string(&version_file).unwrap_or_default();
-        if dir.exists() && current.trim() != SCHEMA_VERSION {
-            std::fs::remove_dir_all(&dir)?;
+        if current.trim() != SCHEMA_VERSION {
+            if dir.exists() {
+                std::fs::remove_dir_all(&dir)?;
+            }
+            std::fs::create_dir_all(&dir)?;
+            // Only here: another process that reads the file while it is being
+            // written sees an old version and would delete the index.
+            std::fs::write(&version_file, SCHEMA_VERSION)?;
         }
-        std::fs::create_dir_all(&dir)?;
-        std::fs::write(&version_file, SCHEMA_VERSION)?;
 
         let index = Index::open_or_create(tantivy::directory::MmapDirectory::open(&dir)?, schema)?;
         Ok(Self { index, fields })
@@ -301,6 +305,18 @@ pub fn body_words(source: &str, max_words: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opening_again_does_not_write() {
+        let dir = tempfile::tempdir().unwrap();
+        SearchIndex::open(dir.path()).unwrap();
+        let version_file = dir.path().join("tantivy/schema_version");
+        let written = || std::fs::metadata(&version_file).unwrap().modified().unwrap();
+        let first = written();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        SearchIndex::open(dir.path()).unwrap();
+        assert_eq!(first, written());
+    }
 
     const HEAP: usize = 15_000_000;
 

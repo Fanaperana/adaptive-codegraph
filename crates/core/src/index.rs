@@ -262,30 +262,22 @@ pub fn update_index(
 
     // Search index.
     let t_search = std::time::Instant::now();
-    let search = SearchIndex::open(&index_dir)?;
-    let mut writer = search.writer(50_000_000)?;
-    if full {
-        writer.delete_all_documents()?;
-    } else {
-        for rel in deleted.iter().chain(new_files.iter()) {
-            search.remove_file(&writer, rel);
+    let gone: Vec<&String> = deleted.iter().chain(new_files.iter()).collect();
+    let mut attempt = 0;
+    let search = loop {
+        match write_search(&index_dir, base, &store, full, &gone, &new_files) {
+            Ok(search) => break search,
+            // Windows refuses a new file now and then while a virus scanner
+            // holds it, and another process may be writing. Each attempt
+            // starts from the last commit, so it can run again.
+            Err(e) if attempt < 4 => {
+                tracing::debug!("search index, attempt {attempt}: {e}");
+                std::thread::sleep(std::time::Duration::from_millis(50 << attempt));
+                attempt += 1;
+            }
+            Err(e) => return Err(e),
         }
-    }
-    for rel in &new_files {
-        let Some(f) = store.facts.get(rel) else { continue };
-        let content = std::fs::read(base.join(rel)).unwrap_or_default();
-        for sym in &f.symbols {
-            let body = if sym.kind == "file" {
-                String::new()
-            } else {
-                let end = sym.span.end_byte.min(content.len());
-                let start = sym.span.start_byte.min(end);
-                crate::search::body_words(&String::from_utf8_lossy(&content[start..end]), 300)
-            };
-            search.index_symbol_with_body(&writer, sym, &body);
-        }
-    }
-    writer.commit()?;
+    };
     timing("search index", t_search);
 
     // Vector index.
@@ -474,6 +466,35 @@ fn collect_files(config: &Config, registry: &ExtractorRegistry, base: &Path) -> 
         );
     }
     Ok(files)
+}
+
+/// Replace the search documents of `gone` files with those of `new` files.
+fn write_search(index_dir: &Path, base: &Path, store: &Store, full: bool, gone: &[&String], new: &[String]) -> anyhow::Result<SearchIndex> {
+    let search = SearchIndex::open(index_dir)?;
+    let mut writer = search.writer(50_000_000)?;
+    if full {
+        writer.delete_all_documents()?;
+    } else {
+        for rel in gone {
+            search.remove_file(&writer, rel);
+        }
+    }
+    for rel in new {
+        let Some(f) = store.facts.get(rel) else { continue };
+        let content = std::fs::read(base.join(rel)).unwrap_or_default();
+        for sym in &f.symbols {
+            let body = if sym.kind == "file" {
+                String::new()
+            } else {
+                let end = sym.span.end_byte.min(content.len());
+                let start = sym.span.start_byte.min(end);
+                crate::search::body_words(&String::from_utf8_lossy(&content[start..end]), 300)
+            };
+            search.index_symbol_with_body(&writer, sym, &body);
+        }
+    }
+    writer.commit()?;
+    Ok(search)
 }
 
 /// Modification time as stored in the index.
