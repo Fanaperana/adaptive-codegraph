@@ -1,0 +1,55 @@
+{
+ "totals": {
+  "all acg": {
+   "tp": 112,
+   "predicted": 113,
+   "truth": 115
+  },
+  "all scg": {
+   "tp": 93,
+   "predicted": 100,
+   "truth": 115
+  },
+  "all scg+refs": {
+   "tp": 93,
+   "predicted": 101,
+   "truth": 115
+  },
+  "design acg": {
+   "tp": 83,
+   "predicted": 84,
+   "truth": 84
+  },
+  "design scg": {
+   "tp": 69,
+   "predicted": 73,
+   "truth": 84
+  },
+  "design scg+refs": {
+   "tp": 69,
+   "predicted": 74,
+   "truth": 84
+  },
+  "held-out acg": {
+   "tp": 29,
+   "predicted": 29,
+   "truth": 31
+  },
+  "held-out scg": {
+   "tp": 24,
+   "predicted": 27,
+   "truth": 31
+  },
+  "held-out scg+refs": {
+   "tp": 24,
+   "predicted": 27,
+   "truth": 31
+  }
+ },
+ "edge_exact": {
+  "acg": 18,
+  "scg": 10,
+  "scg+refs": 9
+ },
+ "edge_cases": 18
+}

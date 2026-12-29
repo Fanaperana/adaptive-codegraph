@@ -46,6 +46,44 @@ The two remaining held-out misses need flow analysis the graph does not do:
 a call on an untyped constructor parameter stored in `self.db`, and a call on
 a closure parameter inside an iterator chain (`items.iter().map(|c| c.area())`).
 
+## Call graph on real repositories (SCIP)
+
+`bench/compare/scip.py`, raw numbers with the kinds of missed calls in
+`bench/results/scip.json`. Truth: every call, in the compiler's index, to a
+function or method of the same repository. "Before" is the resolver without
+the 2026-12-29 fixes. Repositories marked † were not used to find the causes.
+
+| Repository | True edges | Recall before | Recall | Precision before | Precision |
+|---|---|---|---|---|---|
+| requests † | 199 | 0.99 | 0.99 | 0.98 | 0.98 |
+| httpx | 842 | 0.63 | 0.96 | 0.99 | 0.99 |
+| nest | 1,920 | 0.89 | 0.96 | 0.99 | 0.99 |
+| flask | 800 | 0.74 | 0.96 | 0.92 | 0.94 |
+| zod † | 4,872 | 0.32 | 0.83 | 0.93 | 0.97 |
+| ripgrep † | 5,859 | 0.65 | 0.73 | 0.94 | 0.95 |
+| ast-grep | 5,181 | 0.69 | 0.73 | 0.93 | 0.93 |
+| hono | 536 | 0.58 | 0.58 | 0.93 | 0.93 |
+| **all** | 20,209 | 0.61 | 0.79 | 0.94 | 0.96 |
+
+Limits of this measure: `new X()` is left out (the graph stores it as an edge
+to the class), and Python calls whose type Pyright does not know are not
+judged. zod was fetched as held-out, and two more fixes (type identity and
+git-ignored manifests) came from its wrong links, so its last gain is not a
+blind result; ripgrep and requests are.
+
+## Prompt hook
+
+`bench/compare/prompt.py`; a new process for each prompt, as Claude Code
+runs it.
+
+| Set | Right symbol shown | Text on other prompts | Tokens, median / max |
+|---|---|---|---|
+| `bench/prompts/self.txt`, held out | 11 / 14 | 0 / 14 | 209 / 1,064 |
+| `bench/prompts/ast-grep.txt` + 24 search questions | 18 / 28 | 0 / 18 | 219 / 759 |
+
+Latency on vscode `src/` (12,008 files, 437,192 symbols): median 165 ms, p95
+214 ms.
+
 ## Impact analysis (all fixtures)
 
 | Mode | Precision | Recall |
