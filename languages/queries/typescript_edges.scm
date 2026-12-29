@@ -57,6 +57,10 @@
 ; this.x = new T() / this.x = make()
 (assignment_expression left: (member_expression object: (this) property: (property_identifier)) @binding.name right: (new_expression constructor: (_) @binding.type))
 (assignment_expression left: (member_expression object: (this) property: (property_identifier)) @binding.name right: (call_expression function: (_) @binding.call))
+; constructor(private x: T): a parameter with a modifier is also a class field
+((required_parameter [(accessibility_modifier) (override_modifier) "readonly"] pattern: (identifier) @binding.name type: (type_annotation (_) @binding.type)) (#set! attribute "this"))
+((optional_parameter [(accessibility_modifier) (override_modifier) "readonly"] pattern: (identifier) @binding.name type: (type_annotation (_) @binding.type)) (#set! attribute "this"))
+((required_parameter [(accessibility_modifier) (override_modifier) "readonly"] pattern: (identifier) @binding.name !type value: (new_expression constructor: (_) @binding.type)) (#set! attribute "this"))
 ; for (const x of xs)
 (for_in_statement left: (identifier) @binding.name right: (_) @binding.iter)
 

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
 /// Bump when the on-disk format changes; older indexes must be rebuilt.
-pub const FORMAT_VERSION: u32 = 4;
+pub const FORMAT_VERSION: u32 = 5;
 
 /// Data carried by a graph edge.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -20,7 +20,8 @@
 //!   or `@import.module` (+ optional `@import.alias`) for whole-module imports
 //! - `@binding.name` with `@binding.type`, `@binding.call` or
 //!   `@binding.iter` (loop variable over a collection) — local variables,
-//!   parameters, and `self.x` / `this.x` attributes whose type can be inferred
+//!   parameters, and `self.x` / `this.x` attributes whose type can be inferred;
+//!   `(#set! attribute "this")` records the name as the attribute `this.<name>`
 
 use crate::extract::{Extractor, LangProfile};
 use crate::model::{Binding, ExtractionResult, Import, RawRef, Span, Symbol, SymbolId};
@@ -409,11 +410,15 @@ impl TreeSitterExtractor {
                 let type_name = one(c.binding_type).and_then(|n| clean_type(&text(n, src)));
                 let call = one(c.binding_call).map(|n| text(n, src));
                 let iter = one(c.binding_iter).map(|n| text(n, src));
+                let name = match property(&self.cq().edge_query, m.pattern_index, "attribute") {
+                    Some(receiver) => format!("{receiver}.{}", text(bn, src)),
+                    None => text(bn, src),
+                };
                 // Kept even with no type: a local still shadows same-named
                 // functions (`format_name = lambda s: s`).
                 result.bindings.push(Binding {
                     scope: index.innermost(&result.symbols, bn.start_byte()),
-                    name: text(bn, src),
+                    name,
                     type_name,
                     call,
                     iter,

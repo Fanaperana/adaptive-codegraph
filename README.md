@@ -386,6 +386,7 @@ grammar = "builtin"
 | `@import.path` + `@import.name` / `@import.alias` / `@import.default` | Import of an item |
 | `@import.module` (+ `@import.alias`), `@import.glob` | Whole-module / glob import |
 | `@binding.name` + `@binding.type` / `@binding.call` / `@binding.iter` | Typed local, parameter, `self.x` attribute, or loop variable |
+| `(#set! attribute "this")` | Record the binding as the attribute `this.<name>` (TypeScript `constructor(private x: T)`) |
 
 `cargo run -p adaptive-codegraph-core --example dump_tree -- <lang> <file>` prints a file's syntax tree with field names, which is handy for writing queries.
 

@@ -72,6 +72,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- TypeScript parameter properties (`constructor(private repo: Repo)`) are now
+  typed fields, so `this.repo.save()` links to `Repo::save`. Index format v5:
+  older indexes are rebuilt on first use.
 - Calls were linked by name only (e.g. `iter().find()` → an enum variant
   `Find`); callers were attributed to enclosing modules/impl blocks.
 - Duplicate symbol IDs (methods in impl blocks, decorated/exported
