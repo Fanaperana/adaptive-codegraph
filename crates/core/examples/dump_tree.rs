@@ -17,9 +17,14 @@ fn main() {
     let tree = p.parse(&src, None).unwrap();
     let mut out = String::new();
     fn walk(n: tree_sitter::Node, field: Option<&str>, depth: usize, out: &mut String) {
-        if !n.is_named() { return; }
+        if !n.is_named() {
+            return;
+        }
         out.push_str(&"  ".repeat(depth));
-        if let Some(f) = field { out.push_str(f); out.push_str(": "); }
+        if let Some(f) = field {
+            out.push_str(f);
+            out.push_str(": ");
+        }
         out.push_str(n.kind());
         out.push('\n');
         let mut c = n.walk();

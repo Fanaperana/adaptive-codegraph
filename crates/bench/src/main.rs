@@ -173,8 +173,7 @@ fn main() -> Result<()> {
             }
         }
     }
-    let overall: BTreeMap<String, Accuracy> =
-        overall.into_iter().map(|(k, a)| (k, a.finish())).collect();
+    let overall: BTreeMap<String, Accuracy> = overall.into_iter().map(|(k, a)| (k, a.finish())).collect();
 
     let mut repos = Vec::new();
     if !args.fixtures_only {
@@ -247,9 +246,7 @@ fn load_expected(dir: &Path, anchors: &[Anchor]) -> Result<BTreeSet<(String, Str
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let (a, b) = line
-            .split_once("->")
-            .with_context(|| format!("bad expected line: {line}"))?;
+        let (a, b) = line.split_once("->").with_context(|| format!("bad expected line: {line}"))?;
         let (a, b) = (a.trim().to_string(), b.trim().to_string());
         for x in [&a, &b] {
             anyhow::ensure!(ids.contains(x.as_str()), "{}: unknown anchor '{x}'", dir.display());
@@ -285,7 +282,12 @@ fn run_fixture(dir: &Path, verbose: bool) -> Result<FixtureReport> {
 
     let missing_symbols: Vec<String> = anchors
         .iter()
-        .filter(|a| !graph.symbols.iter().any(|s| anchor_of(s, &anchors).map(|x| x.id == a.id).unwrap_or(false)))
+        .filter(|a| {
+            !graph
+                .symbols
+                .iter()
+                .any(|s| anchor_of(s, &anchors).map(|x| x.id == a.id).unwrap_or(false))
+        })
         .map(|a| a.id.clone())
         .collect();
     let distinct: std::collections::HashSet<_> = graph.symbols.iter().map(|s| s.id).collect();
@@ -298,7 +300,9 @@ fn run_fixture(dir: &Path, verbose: bool) -> Result<FixtureReport> {
         let mut actual: BTreeSet<(String, String)> = BTreeSet::new();
         let mut unmapped: BTreeSet<String> = BTreeSet::new();
         for e in graph.edges.iter().filter(|e| e.kind == "calls" && e.conf >= min_conf) {
-            let (Some(f), Some(t)) = (syms.get(&e.from), syms.get(&e.to)) else { continue };
+            let (Some(f), Some(t)) = (syms.get(&e.from), syms.get(&e.to)) else {
+                continue;
+            };
             if f.kind == "file" {
                 continue; // module-level code: not scored
             }
@@ -307,10 +311,7 @@ fn run_fixture(dir: &Path, verbose: bool) -> Result<FixtureReport> {
                     actual.insert((a.id.clone(), b.id.clone()));
                 }
                 _ => {
-                    unmapped.insert(format!(
-                        "{} ({}) -> {} ({})",
-                        f.name, f.kind, t.name, t.kind
-                    ));
+                    unmapped.insert(format!("{} ({}) -> {} ({})", f.name, f.kind, t.name, t.kind));
                 }
             }
         }
@@ -320,10 +321,7 @@ fn run_fixture(dir: &Path, verbose: bool) -> Result<FixtureReport> {
             .map(|(a, b)| format!("{a} -> {b}"))
             .chain(unmapped.iter().map(|u| format!("[unmapped] {u}")))
             .collect();
-        let fn_set: Vec<String> = expected
-            .difference(&actual)
-            .map(|(a, b)| format!("{a} -> {b}"))
-            .collect();
+        let fn_set: Vec<String> = expected.difference(&actual).map(|(a, b)| format!("{a} -> {b}")).collect();
         accuracy.insert(
             min_conf.to_string(),
             Accuracy {
@@ -479,8 +477,22 @@ fn incremental_check(dir: &Path) -> Result<(usize, usize, usize, usize)> {
 // ── Real repos ──────────────────────────────────────────────────────────
 
 const NON_CALLABLE: &[&str] = &[
-    "enum_variant", "field", "module", "impl", "variable", "constant", "static", "file",
-    "decorated", "definition", "type_alias", "type", "interface", "trait", "union", "enum",
+    "enum_variant",
+    "field",
+    "module",
+    "impl",
+    "variable",
+    "constant",
+    "static",
+    "file",
+    "decorated",
+    "definition",
+    "type_alias",
+    "type",
+    "interface",
+    "trait",
+    "union",
+    "enum",
 ];
 const CONTAINERS: &[&str] = &["module", "impl", "trait", "interface", "enum", "struct", "union"];
 
@@ -510,7 +522,10 @@ fn run_repo(repo: &Path) -> Result<RepoReport> {
         .filter(|e| by.get(&e.from).map(|t| CONTAINERS.contains(&t.kind.as_str())).unwrap_or(false))
         .count();
     let files: BTreeSet<&str> = graph.symbols.iter().map(|s| s.file.as_str()).collect();
-    let absolute_paths = graph.symbols.iter().any(|s| s.raw_file.contains(":\\") || s.raw_file.starts_with('/'));
+    let absolute_paths = graph
+        .symbols
+        .iter()
+        .any(|s| s.raw_file.contains(":\\") || s.raw_file.starts_with('/'));
 
     let graph_bytes = std::fs::metadata(idx.join("graph.bin")).map(|m| m.len()).unwrap_or(0);
     let (avg_neighborhood_bytes, query_ms_avg) = compat::neighborhood_cost(&idx, 20)?;
@@ -557,11 +572,7 @@ fn run_search(repo: &Path, queries: &Path) -> Result<SearchReport> {
         let (name, path) = want.split_once('@').context("missing @")?;
         let (q, name, path) = (q.trim(), name.trim(), path.trim());
         let (legacy, current, hybrid) = compat::search_all(&ctx, q, 10)?;
-        let rank = |hits: &[(String, String)]| {
-            hits.iter()
-                .position(|(n, f)| n == name && f.contains(path))
-                .map(|p| p + 1)
-        };
+        let rank = |hits: &[(String, String)]| hits.iter().position(|(n, f)| n == name && f.contains(path)).map(|p| p + 1);
         let (lr, cr) = (rank(&legacy), rank(&current));
         if cr.is_none() {
             let got: Vec<String> = current.iter().take(3).map(|(n, f)| format!("{n} ({f})")).collect();
@@ -602,7 +613,11 @@ fn run_search(repo: &Path, queries: &Path) -> Result<SearchReport> {
         repo: repo.file_name().unwrap().to_string_lossy().to_string(),
         legacy: score(&legacy_ranks),
         current: score(&current_ranks),
-        hybrid: if hybrid_ranks.is_empty() { None } else { Some(score(&hybrid_ranks)) },
+        hybrid: if hybrid_ranks.is_empty() {
+            None
+        } else {
+            Some(score(&hybrid_ranks))
+        },
         misses,
         context_hit_rate: ctx_hits as f64 / n_ctx.max(1) as f64,
         context_avg_chars: ctx_chars / n_ctx.max(1),

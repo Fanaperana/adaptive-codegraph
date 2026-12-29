@@ -141,11 +141,7 @@ pub fn update_index(
     let empty = BTreeMap::new();
     let old_facts = prev.as_ref().map(|s| &s.facts).unwrap_or(&empty);
     let on_disk: HashSet<&str> = disk.iter().map(|f| f.rel.as_str()).collect();
-    let deleted: Vec<String> = old_facts
-        .keys()
-        .filter(|k| !on_disk.contains(k.as_str()))
-        .cloned()
-        .collect();
+    let deleted: Vec<String> = old_facts.keys().filter(|k| !on_disk.contains(k.as_str())).cloned().collect();
     let changed: Vec<&DiskFile> = disk
         .iter()
         .filter(|f| {
@@ -375,7 +371,9 @@ pub fn detect_packages(config: &Config, base: &Path) -> Vec<crate::resolve::Pack
         if path.starts_with(&index_dir) {
             continue;
         }
-        let Some(fname) = path.file_name().and_then(|n| n.to_str()) else { continue };
+        let Some(fname) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
         if !matches!(fname, "Cargo.toml" | "go.mod" | "package.json") {
             continue;
         }
@@ -442,16 +440,16 @@ pub fn is_up_to_date(config: &Config, registry: &ExtractorRegistry, store: &Stor
     let disk = collect_files(config, registry, base)?;
     Ok(disk.len() == store.facts.len()
         && disk.iter().all(|f| {
-            store.facts.get(&f.rel).map(|o| o.mtime == f.mtime && o.size == f.size).unwrap_or(false)
+            store
+                .facts
+                .get(&f.rel)
+                .map(|o| o.mtime == f.mtime && o.size == f.size)
+                .unwrap_or(false)
         }))
 }
 
 /// Collect all indexable files from configured roots.
-fn collect_files(
-    config: &Config,
-    registry: &ExtractorRegistry,
-    base: &Path,
-) -> anyhow::Result<Vec<DiskFile>> {
+fn collect_files(config: &Config, registry: &ExtractorRegistry, base: &Path) -> anyhow::Result<Vec<DiskFile>> {
     let files = walk_files(config, base, &config.exclude, config.max_file_bytes, &|p: &Path| {
         p.extension()
             .and_then(|e| e.to_str())
@@ -517,7 +515,9 @@ pub(crate) fn walk_files(
                 if excludes.is_match(&rel) || excludes.is_match(format!("/{rel}")) {
                     return ignore::WalkState::Continue;
                 }
-                let Ok(meta) = entry.metadata() else { return ignore::WalkState::Continue };
+                let Ok(meta) = entry.metadata() else {
+                    return ignore::WalkState::Continue;
+                };
                 if meta.len() > max_bytes {
                     tracing::debug!("skipping large file {rel} ({} bytes)", meta.len());
                     return ignore::WalkState::Continue;

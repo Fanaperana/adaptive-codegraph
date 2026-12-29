@@ -99,10 +99,7 @@ impl ExtractorRegistry {
 
     /// Find the extractor for a given file extension.
     pub fn for_extension(&self, ext: &str) -> Option<&dyn Extractor> {
-        self.ext_map
-            .get(ext)
-            .and_then(|&idx| self.extractors.get(idx))
-            .map(|e| e.as_ref())
+        self.ext_map.get(ext).and_then(|&idx| self.extractors.get(idx)).map(|e| e.as_ref())
     }
 
     /// List all registered languages.
@@ -112,10 +109,7 @@ impl ExtractorRegistry {
 
     /// Scoping profile of every registered language.
     pub fn profiles(&self) -> std::collections::HashMap<String, LangProfile> {
-        self.extractors
-            .iter()
-            .map(|e| (e.language().to_string(), e.profile()))
-            .collect()
+        self.extractors.iter().map(|e| (e.language().to_string(), e.profile())).collect()
     }
 }
 

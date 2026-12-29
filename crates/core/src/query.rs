@@ -94,7 +94,11 @@ pub fn resolve_symbols<'a>(store: &'a Store, query: &str) -> Vec<&'a Symbol> {
     let file_scope = raw_suffix
         .rsplit_once("::")
         .map(|(s, _)| s.replace('\\', "/"))
-        .filter(|s| s.contains('/') || s.rsplit_once('.').is_some_and(|(_, ext)| !ext.is_empty() && ext.len() <= 5 && ext.chars().all(|c| c.is_ascii_alphanumeric())))
+        .filter(|s| {
+            s.contains('/')
+                || s.rsplit_once('.')
+                    .is_some_and(|(_, ext)| !ext.is_empty() && ext.len() <= 5 && ext.chars().all(|c| c.is_ascii_alphanumeric()))
+        })
         .map(|s| s.trim_start_matches("./").to_string());
 
     let mut matches: Vec<&Symbol> = store
@@ -153,11 +157,7 @@ pub fn search<'a>(
                 "impl" | "enum_variant" => 0.6,
                 _ => 0.5,
             };
-            let used_by = store
-                .edges_in(&s.id)
-                .iter()
-                .filter(|(_, e)| e.kind != "imports")
-                .count() as f32;
+            let used_by = store.edges_in(&s.id).iter().filter(|(_, e)| e.kind != "imports").count() as f32;
             Some((s, h.score * kind_weight * (1.0 + 0.1 * (1.0 + used_by).ln())))
         })
         .collect();
@@ -196,8 +196,7 @@ pub fn hybrid_search<'a>(
     for (rank, (id, _)) in semantic.iter().enumerate() {
         *fused.entry(*id).or_default() += 1.0 / (K + rank as f32 + 1.0);
     }
-    let mut out: Vec<(&Symbol, f32)> =
-        fused.into_iter().filter_map(|(id, s)| store.get(&id).map(|sym| (sym, s))).collect();
+    let mut out: Vec<(&Symbol, f32)> = fused.into_iter().filter_map(|(id, s)| store.get(&id).map(|sym| (sym, s))).collect();
     out.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     out.truncate(limit);
     Ok(out)
@@ -264,14 +263,7 @@ mod tests {
     use crate::store::Store;
 
     fn make_sym(name: &str, file: &str) -> Symbol {
-        Symbol::new(
-            "rust",
-            "function",
-            name,
-            &format!("{}::{}", file, name),
-            file,
-            Span::default(),
-        )
+        Symbol::new("rust", "function", name, format!("{}::{}", file, name), file, Span::default())
     }
 
     fn build_test_store() -> Store {

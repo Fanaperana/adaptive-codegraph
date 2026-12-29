@@ -159,8 +159,7 @@ impl Workspace {
         let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
             let relevant = match res {
                 Ok(ev) => {
-                    !matches!(ev.kind, notify::EventKind::Access(_))
-                        && ev.paths.iter().any(|p| !skip.iter().any(|s| p.starts_with(s)))
+                    !matches!(ev.kind, notify::EventKind::Access(_)) && ev.paths.iter().any(|p| !skip.iter().any(|s| p.starts_with(s)))
                 }
                 Err(_) => true, // lost events: check on the next query
             };
@@ -170,7 +169,11 @@ impl Workspace {
             }
         })?;
         watcher.watch(&self.base, notify::RecursiveMode::Recursive)?;
-        self.watch = Some(Watch { _watcher: watcher, graph_dirty, text_dirty });
+        self.watch = Some(Watch {
+            _watcher: watcher,
+            graph_dirty,
+            text_dirty,
+        });
         Ok(())
     }
 
@@ -190,8 +193,15 @@ impl Workspace {
     /// directory just because a session started there.
     pub fn is_project(&self) -> bool {
         const MARKERS: &[&str] = &[
-            "Cargo.toml", "package.json", "go.mod", "pyproject.toml", "setup.py",
-            "requirements.txt", "tsconfig.json", "Makefile", "CMakeLists.txt",
+            "Cargo.toml",
+            "package.json",
+            "go.mod",
+            "pyproject.toml",
+            "setup.py",
+            "requirements.txt",
+            "tsconfig.json",
+            "Makefile",
+            "CMakeLists.txt",
             ".adaptive-codegraph.toml",
         ];
         if MARKERS.iter().any(|m| self.base.join(m).exists()) {
@@ -231,8 +241,7 @@ impl Workspace {
                 return Ok(None);
             }
             let t = Instant::now();
-            let (store, search, vectors, _) =
-                index::update_index(&self.config, &self.registry, &PluginRegistry::new(), None)?;
+            let (store, search, vectors, _) = index::update_index(&self.config, &self.registry, &PluginRegistry::new(), None)?;
             let note = format!(
                 "(built index: {} files, {} symbols, {} edges in {:.1}s)",
                 store.file_count(),
@@ -276,8 +285,7 @@ impl Workspace {
         let prev = if full { None } else { self.store.take() };
         // Drop the open search index before re-indexing writes to it.
         self.search = None;
-        let (store, search, vectors, st) =
-            index::update_index(&self.config, &self.registry, &PluginRegistry::new(), prev)?;
+        let (store, search, vectors, st) = index::update_index(&self.config, &self.registry, &PluginRegistry::new(), prev)?;
         self.store = Some(store);
         self.search = Some(search);
         self.vectors = Some(vectors);
@@ -328,7 +336,11 @@ impl Workspace {
         if m.is_empty() {
             return Lookup::NotFound;
         }
-        let exact: Vec<&Symbol> = m.iter().copied().filter(|s| s.name == name.rsplit([':', '.']).next().unwrap_or(name)).collect();
+        let exact: Vec<&Symbol> = m
+            .iter()
+            .copied()
+            .filter(|s| s.name == name.rsplit([':', '.']).next().unwrap_or(name))
+            .collect();
         let pool = if exact.is_empty() { m } else { exact };
         if pool.len() == 1 {
             return Lookup::Found(pool[0]);
@@ -444,7 +456,11 @@ impl Workspace {
             .collect();
         possible.sort_by(|a, b| (&a.caller.file, a.line).cmp(&(&b.caller.file, b.line)));
         possible.dedup_by(|a, b| a.caller.id == b.caller.id && a.line == b.line);
-        Ok(CallersResult { target: SymbolRef::of(s), callers, possible })
+        Ok(CallersResult {
+            target: SymbolRef::of(s),
+            callers,
+            possible,
+        })
     }
 
     /// Callers as text. Possible callers (unlinked calls to the same name)
@@ -461,9 +477,7 @@ impl Workspace {
             Err(m) => return m,
         };
         let store = self.store();
-        let entries = insight::impact_with(store, id, depth, 200, false)
-            .into_iter()
-            .collect::<Vec<_>>();
+        let entries = insight::impact_with(store, id, depth, 200, false).into_iter().collect::<Vec<_>>();
         insight::format_impact(store, id, &entries, depth)
     }
 
@@ -484,7 +498,11 @@ impl Workspace {
                 GrepHit { hit, symbol }
             })
             .collect();
-        Ok(GrepResult { matches, files_scanned: r.candidates, files_indexed: r.files })
+        Ok(GrepResult {
+            matches,
+            files_scanned: r.candidates,
+            files_indexed: r.files,
+        })
     }
 
     /// [`Workspace::grep`] for a cold start (the CLI): loads and refreshes
@@ -516,7 +534,14 @@ impl Workspace {
                 GrepHit { hit, symbol }
             })
             .collect();
-        Ok((note, GrepResult { matches, files_scanned: r.candidates, files_indexed: r.files }))
+        Ok((
+            note,
+            GrepResult {
+                matches,
+                files_scanned: r.candidates,
+                files_indexed: r.files,
+            },
+        ))
     }
 
     /// Read changed files into the text index now (normally done lazily).
@@ -661,12 +686,22 @@ impl Workspace {
             return "No index yet.\n".into();
         };
         let _ = writeln!(out, "Workspace: {}", self.base.display().to_string().trim_start_matches(r"\\?\"));
-        let _ = writeln!(out, "Files: {}  Symbols: {}  Edges: {}", store.file_count(), store.symbol_count(), store.edge_count());
+        let _ = writeln!(
+            out,
+            "Files: {}  Symbols: {}  Edges: {}",
+            store.file_count(),
+            store.symbol_count(),
+            store.edge_count()
+        );
         let mut langs: std::collections::BTreeMap<&str, usize> = Default::default();
         for f in store.facts.values() {
             *langs.entry(&f.lang).or_default() += 1;
         }
-        let _ = writeln!(out, "Languages: {}", langs.iter().map(|(l, n)| format!("{l} ({n})")).collect::<Vec<_>>().join(", "));
+        let _ = writeln!(
+            out,
+            "Languages: {}",
+            langs.iter().map(|(l, n)| format!("{l} ({n})")).collect::<Vec<_>>().join(", ")
+        );
         let st = &store.stats;
         let resolved: usize = st.resolved.iter().sum();
         let _ = writeln!(
@@ -678,7 +713,11 @@ impl Workspace {
         let _ = writeln!(
             out,
             "Semantic vectors: {}",
-            if sem > 0 { format!("{sem}") } else { "none (lexical search only)".into() }
+            if sem > 0 {
+                format!("{sem}")
+            } else {
+                "none (lexical search only)".into()
+            }
         );
         if let Some(s) = state {
             if let Some(h) = s.git_head {
@@ -718,7 +757,11 @@ fn format_callers(r: &CallersResult, show_possible: bool) -> String {
         }
     }
     if !r.possible.is_empty() && !show_possible {
-        let _ = writeln!(out, "+ {} possible (unlinked calls to the name; possible=true lists them)", r.possible.len());
+        let _ = writeln!(
+            out,
+            "+ {} possible (unlinked calls to the name; possible=true lists them)",
+            r.possible.len()
+        );
     } else if !r.possible.is_empty() {
         const SHOW: usize = 25;
         let _ = writeln!(
@@ -779,7 +822,11 @@ pub fn format_grep(r: &GrepResult, limit: usize) -> String {
         let _ = writeln!(out, "    {}: {}", m.hit.line, m.hit.text.trim());
     }
     if shown < r.matches.len() {
-        let _ = writeln!(out, "… +{} more lines (raise the limit or narrow with a path)", r.matches.len() - shown);
+        let _ = writeln!(
+            out,
+            "… +{} more lines (raise the limit or narrow with a path)",
+            r.matches.len() - shown
+        );
     }
     out
 }

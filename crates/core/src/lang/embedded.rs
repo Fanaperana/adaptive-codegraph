@@ -101,10 +101,7 @@ pub fn query_files() -> &'static [EmbeddedFile] {
 
 /// List the IDs of all embedded languages.
 pub fn language_ids() -> Vec<&'static str> {
-    toml_files()
-        .iter()
-        .map(|f| f.name.trim_end_matches(".toml"))
-        .collect()
+    toml_files().iter().map(|f| f.name.trim_end_matches(".toml")).collect()
 }
 
 /// Write all embedded language files to the given directory.

@@ -49,9 +49,7 @@ struct Resp<'a> {
 
 fn main() -> Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
-        )
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()))
         .with_writer(io::stderr)
         .with_target(false)
         .init();
@@ -75,7 +73,12 @@ fn main() -> Result<()> {
         let msg: Value = match serde_json::from_str(&line) {
             Ok(v) => v,
             Err(e) => {
-                write(&mut stdout, Value::Null, None, Some(rpc_error(-32700, &format!("parse error: {e}"))))?;
+                write(
+                    &mut stdout,
+                    Value::Null,
+                    None,
+                    Some(rpc_error(-32700, &format!("parse error: {e}"))),
+                )?;
                 continue;
             }
         };
@@ -111,7 +114,11 @@ fn dispatch(ws: &mut Workspace, method: &str, params: &Value) -> std::result::Re
     match method {
         "initialize" => {
             let requested = params.get("protocolVersion").and_then(|v| v.as_str()).unwrap_or("");
-            let version = if PROTOCOL_VERSIONS.contains(&requested) { requested } else { PROTOCOL_VERSIONS[0] };
+            let version = if PROTOCOL_VERSIONS.contains(&requested) {
+                requested
+            } else {
+                PROTOCOL_VERSIONS[0]
+            };
             Ok(json!({
                 "protocolVersion": version,
                 "capabilities": { "tools": { "listChanged": false } },
@@ -148,7 +155,8 @@ fn tool(name: &str, title: &str, desc: &str, props: Value, required: &[&str], re
 }
 
 fn tools_list() -> Value {
-    let symbol = json!({"type": "string", "description": "Symbol name: `save`, `Store::save`, `Store.save`, `path/file.rs::Store::save`, or an ID"});
+    let symbol =
+        json!({"type": "string", "description": "Symbol name: `save`, `Store::save`, `Store.save`, `path/file.rs::Store::save`, or an ID"});
     json!([
         tool("search", "Search code",
             "Find functions, classes and other symbols by name or by describing what they do. Ranked by relevance and how widely the symbol is used.",
@@ -272,9 +280,7 @@ fn call_tool(ws: &mut Workspace, name: &str, args: &Value) -> anyhow::Result<Str
         "outline" => ws.outline_text(need(args, &["file", "path"])?),
         "call_path" => ws.path_text(need(args, &["from"])?, need(args, &["to"])?),
         "dead_code" => ws.dead_code_text(s(args, "path"), n(args, "limit", 50)),
-        "neighborhood" | "expand_neighborhood" => {
-            ws.neighborhood_text(need(args, &sym_keys)?, n(args, "depth", 1), n(args, "cap", 40))
-        }
+        "neighborhood" | "expand_neighborhood" => ws.neighborhood_text(need(args, &sym_keys)?, n(args, "depth", 1), n(args, "cap", 40)),
         "index_status" => ws.status_text(),
         _ => anyhow::bail!("unknown tool {name}"),
     };

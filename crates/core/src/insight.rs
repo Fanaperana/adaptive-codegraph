@@ -22,8 +22,19 @@ const IMPACT_KINDS: &[&str] = &["calls", "callback", "references", "inherits", "
 fn is_interesting(s: &Symbol) -> bool {
     matches!(
         s.kind.as_str(),
-        "function" | "method" | "class" | "struct" | "interface" | "trait" | "enum" | "type"
-            | "type_alias" | "macro" | "module" | "constant" | "static"
+        "function"
+            | "method"
+            | "class"
+            | "struct"
+            | "interface"
+            | "trait"
+            | "enum"
+            | "type"
+            | "type_alias"
+            | "macro"
+            | "module"
+            | "constant"
+            | "static"
     )
 }
 
@@ -31,10 +42,19 @@ fn is_interesting(s: &Symbol) -> bool {
 pub fn is_test(s: &Symbol) -> bool {
     let f = s.file.to_lowercase();
     let n = s.name.to_lowercase();
-    f.contains("/test") || f.starts_with("test") || f.contains("_test.") || f.contains(".test.")
-        || f.contains(".spec.") || f.contains("/spec/") || f.contains("__tests__")
-        || n.starts_with("test_") || n.starts_with("test") && s.name.chars().nth(4).map(|c| c.is_uppercase()).unwrap_or(false)
-        || s.container.as_deref().map(|c| c == "tests" || c.ends_with("::tests")).unwrap_or(false)
+    f.contains("/test")
+        || f.starts_with("test")
+        || f.contains("_test.")
+        || f.contains(".test.")
+        || f.contains(".spec.")
+        || f.contains("/spec/")
+        || f.contains("__tests__")
+        || n.starts_with("test_")
+        || n.starts_with("test") && s.name.chars().nth(4).map(|c| c.is_uppercase()).unwrap_or(false)
+        || s.container
+            .as_deref()
+            .map(|c| c == "tests" || c.ends_with("::tests"))
+            .unwrap_or(false)
 }
 
 // ── Impact analysis ─────────────────────────────────────────────────────
@@ -59,13 +79,7 @@ pub fn impact(store: &Store, target: SymbolId, max_depth: usize, max_nodes: usiz
 
 /// [`impact`] with dynamic dispatch optional. Without it only static
 /// dependencies count (no implementors, no callers of overridden methods).
-pub fn impact_with(
-    store: &Store,
-    target: SymbolId,
-    max_depth: usize,
-    max_nodes: usize,
-    dispatch: bool,
-) -> Vec<ImpactEntry> {
+pub fn impact_with(store: &Store, target: SymbolId, max_depth: usize, max_nodes: usize, dispatch: bool) -> Vec<ImpactEntry> {
     let mut seen: HashSet<SymbolId> = HashSet::from([target]);
     let mut out = Vec::new();
     let mut queue = VecDeque::from([(target, 0usize)]);
@@ -233,7 +247,12 @@ pub fn repo_map(store: &Store, max_chars: usize, path_prefix: Option<&str>) -> S
     let mut files_seen: HashSet<&str> = HashSet::new();
     for (s, _) in &syms {
         let line = map_line(s);
-        let cost = line.len() + if files_seen.contains(s.file.as_str()) { 0 } else { s.file.len() + 2 };
+        let cost = line.len()
+            + if files_seen.contains(s.file.as_str()) {
+                0
+            } else {
+                s.file.len() + 2
+            };
         if used + cost > max_chars {
             if used > max_chars * 9 / 10 {
                 break;
@@ -376,7 +395,11 @@ pub fn explain(store: &Store, id: SymbolId, max_items: usize) -> String {
                 format!("{}{q} ({})", display_name(x), location(x))
             })
             .collect();
-        let more = if n > max_items { format!(" … +{} more", n - max_items) } else { String::new() };
+        let more = if n > max_items {
+            format!(" … +{} more", n - max_items)
+        } else {
+            String::new()
+        };
         let _ = writeln!(out, "  {label} ({n}): {}{more}", shown.join(", "));
     };
     let ins = store.edges_in(&id);
@@ -387,8 +410,16 @@ pub fn explain(store: &Store, id: SymbolId, max_items: usize) -> String {
     list(&mut out, "overridden by", by(&ins, "overrides"));
     let members = store.children(&id);
     if !members.is_empty() && s.kind != "file" {
-        let names: Vec<String> = members.iter().take(max_items * 2).map(|m| format!("{} {}", m.kind, m.name)).collect();
-        let more = if members.len() > max_items * 2 { " …".to_string() } else { String::new() };
+        let names: Vec<String> = members
+            .iter()
+            .take(max_items * 2)
+            .map(|m| format!("{} {}", m.kind, m.name))
+            .collect();
+        let more = if members.len() > max_items * 2 {
+            " …".to_string()
+        } else {
+            String::new()
+        };
         let _ = writeln!(out, "  members ({}): {}{more}", members.len(), names.join(", "));
     }
     list(&mut out, "called by", by(&ins, "calls"));
@@ -563,7 +594,8 @@ fn pagerank_cached(store: &Store) -> HashMap<SymbolId, f64> {
     // Stores are rebuilt rather than mutated in normal use, so a cache keyed
     // by size is good enough to avoid recomputing within one session.
     use std::sync::Mutex;
-    static CACHE: Mutex<Option<((usize, usize), HashMap<SymbolId, f64>)>> = Mutex::new(None);
+    type Ranks = HashMap<SymbolId, f64>;
+    static CACHE: Mutex<Option<((usize, usize), Ranks)>> = Mutex::new(None);
     let key = (store.symbol_count(), store.edge_count());
     if let Ok(guard) = CACHE.lock() {
         if let Some((k, v)) = guard.as_ref() {
@@ -603,7 +635,12 @@ mod tests {
     fn chain() -> (Store, Vec<SymbolId>) {
         // a -> b -> c, test_x -> a
         let mut st = Store::new();
-        let v = vec![sym("a", "src/a.rs", 1), sym("b", "src/b.rs", 1), sym("c", "src/c.rs", 1), sym("test_x", "tests/t.rs", 1)];
+        let v = vec![
+            sym("a", "src/a.rs", 1),
+            sym("b", "src/b.rs", 1),
+            sym("c", "src/c.rs", 1),
+            sym("test_x", "tests/t.rs", 1),
+        ];
         let ids: Vec<SymbolId> = v.iter().map(|s| s.id).collect();
         for s in v {
             st.insert_symbol(s);

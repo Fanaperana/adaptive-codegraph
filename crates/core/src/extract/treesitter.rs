@@ -87,7 +87,10 @@ pub struct TreeSitterExtractor {
 
 impl TreeSitterExtractor {
     pub fn new(config: TreeSitterConfig) -> anyhow::Result<Self> {
-        Ok(Self { config, compiled: std::sync::OnceLock::new() })
+        Ok(Self {
+            config,
+            compiled: std::sync::OnceLock::new(),
+        })
     }
 
     /// Compile now and report query errors (normally deferred to first use).
@@ -149,7 +152,6 @@ fn compile(config: &TreeSitterConfig) -> anyhow::Result<Compiled> {
 }
 
 impl TreeSitterExtractor {
-
     /// Run the symbol query and build Symbol structs (without the file symbol).
     fn extract_symbols(&self, file: &str, tree: &tree_sitter::Tree, src: &[u8]) -> Vec<Symbol> {
         struct Cand<'t> {
@@ -167,9 +169,7 @@ impl TreeSitterExtractor {
         let mut cands: HashMap<usize, Cand> = HashMap::new();
 
         while let Some(m) = matches.next() {
-            let get = |idx: Option<u32>| {
-                idx.and_then(|i| m.captures.iter().find(|c| c.index == i).map(|c| c.node))
-            };
+            let get = |idx: Option<u32>| idx.and_then(|i| m.captures.iter().find(|c| c.index == i).map(|c| c.node));
             let Some(name_node) = get(self.cq().sym_caps.name) else { continue };
             let name = text(name_node, src);
             if name.is_empty() {
@@ -241,11 +241,7 @@ impl TreeSitterExtractor {
             } else {
                 c.name.clone()
             };
-            let container = if chain.is_empty() {
-                None
-            } else {
-                Some(chain.join("::"))
-            };
+            let container = if chain.is_empty() { None } else { Some(chain.join("::")) };
             let mut fqname = match &container {
                 Some(cn) => format!("{file}::{cn}::{name}"),
                 None => format!("{file}::{name}"),
@@ -279,13 +275,7 @@ impl TreeSitterExtractor {
     }
 
     /// Run the edge query: collect raw references, imports and bindings.
-    fn extract_facts(
-        &self,
-        tree: &tree_sitter::Tree,
-        src: &[u8],
-        index: &SpanIndex,
-        result: &mut ExtractionResult,
-    ) {
+    fn extract_facts(&self, tree: &tree_sitter::Tree, src: &[u8], index: &SpanIndex, result: &mut ExtractionResult) {
         let mut cursor = tree_sitter::QueryCursor::new();
         let mut matches = cursor.matches(&self.cq().edge_query, tree.root_node(), src);
         let c = &self.cq().edge_caps;
@@ -308,8 +298,7 @@ impl TreeSitterExtractor {
                 let qualifier = one(c.call_qualifier).map(|n| text(n, src));
                 let receiver = one(c.call_receiver).map(|n| text(n, src));
                 let target_kind = property(&self.cq().edge_query, m.pattern_index, "target");
-                let kind = property(&self.cq().edge_query, m.pattern_index, "edge")
-                    .unwrap_or_else(|| "calls".to_string());
+                let kind = property(&self.cq().edge_query, m.pattern_index, "edge").unwrap_or_else(|| "calls".to_string());
                 for n in names {
                     let name = text(n, src);
                     if name.is_empty() {
@@ -493,21 +482,14 @@ struct SpanIndex {
 impl SpanIndex {
     fn new(symbols: &[Symbol]) -> Self {
         let mut order: Vec<usize> = (0..symbols.len()).collect();
-        order.sort_by_key(|&i| {
-            (
-                symbols[i].span.start_byte,
-                std::cmp::Reverse(symbols[i].span.end_byte),
-            )
-        });
+        order.sort_by_key(|&i| (symbols[i].span.start_byte, std::cmp::Reverse(symbols[i].span.end_byte)));
         Self { order }
     }
 
     /// Innermost symbol containing `byte` (falls back to the file symbol,
     /// which is always `symbols[0]`).
     fn innermost(&self, symbols: &[Symbol], byte: usize) -> SymbolId {
-        let upper = self
-            .order
-            .partition_point(|&i| symbols[i].span.start_byte <= byte);
+        let upper = self.order.partition_point(|&i| symbols[i].span.start_byte <= byte);
         for &i in self.order[..upper].iter().rev() {
             if symbols[i].span.contains(byte) {
                 return symbols[i].id;
@@ -552,14 +534,14 @@ fn property(q: &tree_sitter::Query, pattern: usize, key: &str) -> Option<String>
 }
 
 fn strip_quotes(s: &str) -> String {
-    s.trim().trim_matches(|c| c == '"' || c == '\'' || c == '`' || c == '<' || c == '>').to_string()
+    s.trim()
+        .trim_matches(|c| c == '"' || c == '\'' || c == '`' || c == '<' || c == '>')
+        .to_string()
 }
 
 /// Last segment of a module path: `crate::util` → `util`, `./a/b` → `b`.
 pub fn last_segment(path: &str) -> &str {
-    path.rsplit(|c| c == ':' || c == '.' || c == '/')
-        .find(|s| !s.is_empty())
-        .unwrap_or(path)
+    path.rsplit([':', '.', '/']).find(|s| !s.is_empty()).unwrap_or(path)
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -571,13 +553,28 @@ enum ScopeCat {
 
 fn scope_category(kind: &str) -> Option<ScopeCat> {
     match kind {
-        "class_definition" | "class_declaration" | "abstract_class_declaration" | "class"
-        | "struct_item" | "impl_item" | "trait_item" | "interface_declaration" | "enum_item"
-        | "enum_declaration" | "struct_specifier" | "union_specifier" | "enum_specifier"
-        | "type_spec" | "union_item" => Some(ScopeCat::Type),
+        "class_definition"
+        | "class_declaration"
+        | "abstract_class_declaration"
+        | "class"
+        | "struct_item"
+        | "impl_item"
+        | "trait_item"
+        | "interface_declaration"
+        | "enum_item"
+        | "enum_declaration"
+        | "struct_specifier"
+        | "union_specifier"
+        | "enum_specifier"
+        | "type_spec"
+        | "union_item" => Some(ScopeCat::Type),
         "mod_item" | "module" | "internal_module" | "namespace_definition" => Some(ScopeCat::Module),
-        "function_definition" | "function_declaration" | "function_item" | "method_definition"
-        | "method_declaration" | "generator_function_declaration" => Some(ScopeCat::Function),
+        "function_definition"
+        | "function_declaration"
+        | "function_item"
+        | "method_definition"
+        | "method_declaration"
+        | "generator_function_declaration" => Some(ScopeCat::Function),
         _ => None,
     }
 }
@@ -675,10 +672,31 @@ pub fn clean_type(t: &str) -> Option<String> {
 
 /// Collection types whose element type is what a loop variable gets.
 const COLLECTIONS: &[&str] = &[
-    "Vec", "VecDeque", "HashSet", "BTreeSet", "LinkedList", "BinaryHeap", "Set", "Array",
-    "ReadonlyArray", "List", "list", "Iterable", "Iterator", "IntoIterator", "Sequence",
-    "Collection", "set", "tuple", "Tuple", "IntoIter", "Iter", "frozenset", "Generator",
-    "AsyncIterable", "AsyncIterator",
+    "Vec",
+    "VecDeque",
+    "HashSet",
+    "BTreeSet",
+    "LinkedList",
+    "BinaryHeap",
+    "Set",
+    "Array",
+    "ReadonlyArray",
+    "List",
+    "list",
+    "Iterable",
+    "Iterator",
+    "IntoIterator",
+    "Sequence",
+    "Collection",
+    "set",
+    "tuple",
+    "Tuple",
+    "IntoIter",
+    "Iter",
+    "frozenset",
+    "Generator",
+    "AsyncIterable",
+    "AsyncIterator",
 ];
 
 /// Element type of a collection type: `Vec<Box<dyn Shape>>` → `Shape`,
@@ -708,7 +726,7 @@ pub fn element_type(t: &str) -> Option<String> {
         return normalize_type(inner.split(';').next().unwrap_or(inner));
     }
     let open = s.find(['<', '['])?;
-    let base = s[..open].rsplit(|c| c == ':' || c == '.').next().unwrap_or("");
+    let base = s[..open].rsplit([':', '.']).next().unwrap_or("");
     if !COLLECTIONS.contains(&base) {
         return None;
     }
@@ -729,9 +747,7 @@ fn infer_kind(node_kind: &str) -> String {
         | "method_elem"
         | "generator_function_declaration"
         | "abstract_method_signature" => "function".to_string(),
-        "class_definition" | "class_declaration" | "abstract_class_declaration" => {
-            "class".to_string()
-        }
+        "class_definition" | "class_declaration" | "abstract_class_declaration" => "class".to_string(),
         "struct_item" | "struct_specifier" => "struct".to_string(),
         "enum_item" | "enum_specifier" | "enum_declaration" => "enum".to_string(),
         "enum_variant" | "enumerator" | "enum_assignment" => "enum_variant".to_string(),
@@ -740,8 +756,7 @@ fn infer_kind(node_kind: &str) -> String {
         "impl_item" => "impl".to_string(),
         "trait_item" => "trait".to_string(),
         "module" | "mod_item" | "internal_module" => "module".to_string(),
-        "field_declaration" | "public_field_definition" | "field_definition"
-        | "property_signature" => "field".to_string(),
+        "field_declaration" | "public_field_definition" | "field_definition" | "property_signature" => "field".to_string(),
         "macro_definition" | "preproc_def" | "preproc_function_def" => "macro".to_string(),
         "const_item" | "const_spec" | "const_declaration" => "constant".to_string(),
         "static_item" => "static".to_string(),
@@ -749,12 +764,8 @@ fn infer_kind(node_kind: &str) -> String {
         "type_spec" | "type_declaration" => "type".to_string(),
         "var_declaration" | "var_spec" => "variable".to_string(),
         "decorated_definition" => "decorated".to_string(),
-        "lexical_declaration" | "variable_declarator" | "variable_declaration" => {
-            "variable".to_string()
-        }
-        "assignment" | "expression_statement" | "declaration" | "init_declarator" => {
-            "variable".to_string()
-        }
+        "lexical_declaration" | "variable_declarator" | "variable_declaration" => "variable".to_string(),
+        "assignment" | "expression_statement" | "declaration" | "init_declarator" => "variable".to_string(),
         _ => "definition".to_string(),
     }
 }
@@ -780,16 +791,14 @@ pub fn normalize_type(t: &str) -> Option<String> {
             break;
         }
     }
-    let base_end = s
-        .find(|c: char| matches!(c, '<' | '[' | '(' | '|' | ' ' | ',' | '{' | '?' | '&' | ';' | '='))
-        .unwrap_or(s.len());
+    let base_end = s.find(['<', '[', '(', '|', ' ', ',', '{', '?', '&', ';', '=']).unwrap_or(s.len());
     let base = &s[..base_end];
-    let base = base.rsplit(|c| c == ':' || c == '.').next().unwrap_or(base);
+    let base = base.rsplit([':', '.']).next().unwrap_or(base);
 
     // Look through common wrappers to the wrapped type.
     const WRAPPERS: &[&str] = &[
-        "Option", "Optional", "Box", "Rc", "Arc", "RefCell", "Cell", "Mutex", "RwLock", "Promise",
-        "Readonly", "Partial", "Ref", "Weak", "Pin",
+        "Option", "Optional", "Box", "Rc", "Arc", "RefCell", "Cell", "Mutex", "RwLock", "Promise", "Readonly", "Partial", "Ref", "Weak",
+        "Pin",
     ];
     if WRAPPERS.contains(&base) {
         let rest = &s[base_end..];
@@ -1044,9 +1053,7 @@ mod tests {
     fn extract_signature_simple() {
         let src = b"fn main() {\n    println!(\"hello\");\n}";
         let mut parser = tree_sitter::Parser::new();
-        parser
-            .set_language(&tree_sitter_rust::LANGUAGE.into())
-            .unwrap();
+        parser.set_language(&tree_sitter_rust::LANGUAGE.into()).unwrap();
         let tree = parser.parse(src, None).unwrap();
         let root = tree.root_node();
         let func = root.child(0).unwrap();
@@ -1059,9 +1066,7 @@ mod tests {
     fn extract_signature_keeps_generics_and_return_type() {
         let src = b"pub fn get<T: Clone>(x: Vec<T>) -> Option<T> where T: Copy { None }";
         let mut parser = tree_sitter::Parser::new();
-        parser
-            .set_language(&tree_sitter_rust::LANGUAGE.into())
-            .unwrap();
+        parser.set_language(&tree_sitter_rust::LANGUAGE.into()).unwrap();
         let tree = parser.parse(src, None).unwrap();
         let func = tree.root_node().child(0).unwrap();
         let sig = extract_signature(func, src, "rust");

@@ -97,10 +97,7 @@ impl Embedder for TransformerEmbedder {
 
     fn embed_one(&self, text: &str) -> anyhow::Result<Vec<f32>> {
         let results = self.model.embed(vec![text.to_string()], None)?;
-        results
-            .into_iter()
-            .next()
-            .ok_or_else(|| anyhow::anyhow!("empty embedding result"))
+        results.into_iter().next().ok_or_else(|| anyhow::anyhow!("empty embedding result"))
     }
 
     fn embed_batch(&self, texts: &[&str]) -> anyhow::Result<Vec<Vec<f32>>> {
@@ -193,8 +190,7 @@ impl VectorIndex {
     /// Load from disk.
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         let data = std::fs::read(path)?;
-        let (dim, ids, vectors): (usize, Vec<SymbolId>, Vec<Vec<f32>>) =
-            bincode::deserialize(&data)?;
+        let (dim, ids, vectors): (usize, Vec<SymbolId>, Vec<Vec<f32>>) = bincode::deserialize(&data)?;
         Ok(Self { dim, ids, vectors })
     }
 }
@@ -213,8 +209,7 @@ fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
 pub fn should_embed(sym: &crate::model::Symbol) -> bool {
     matches!(
         sym.kind.as_str(),
-        "function" | "method" | "class" | "struct" | "interface" | "trait" | "enum" | "type"
-            | "type_alias" | "module" | "macro"
+        "function" | "method" | "class" | "struct" | "interface" | "trait" | "enum" | "type" | "type_alias" | "module" | "macro"
     )
 }
 

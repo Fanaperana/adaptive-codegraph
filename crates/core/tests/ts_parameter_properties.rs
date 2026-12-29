@@ -40,11 +40,7 @@ export class Child extends Service {
 
 fn callers(ws: &Workspace, symbol: &str) -> BTreeSet<String> {
     let found = ws.callers_data(symbol).expect("symbol is found");
-    found
-        .callers
-        .iter()
-        .map(|c| c.caller.name.clone())
-        .collect()
+    found.callers.iter().map(|c| c.caller.name.clone()).collect()
 }
 
 fn check(service_file: &str) {
@@ -56,18 +52,9 @@ fn check(service_file: &str) {
     ws.refresh(true).unwrap();
 
     let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
-    assert_eq!(
-        callers(&ws, "Repo::save"),
-        names(&["Service::constructor", "Service::save"])
-    );
-    assert_eq!(
-        callers(&ws, "Queue::save"),
-        names(&["Service::push", "Service::defaulted"])
-    );
-    assert_eq!(
-        callers(&ws, "Cache::save"),
-        names(&["Service::keep", "Child::inherited"])
-    );
+    assert_eq!(callers(&ws, "Repo::save"), names(&["Service::constructor", "Service::save"]));
+    assert_eq!(callers(&ws, "Queue::save"), names(&["Service::push", "Service::defaulted"]));
+    assert_eq!(callers(&ws, "Cache::save"), names(&["Service::keep", "Child::inherited"]));
     // A parameter with no modifier is not a field.
     assert_eq!(callers(&ws, "Log::save"), names(&[]));
 }

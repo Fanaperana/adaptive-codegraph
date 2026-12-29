@@ -173,23 +173,19 @@ impl Config {
         }
 
         // Auto-detect everything
-        let mut cfg = Config::default();
-        cfg.base = Some(base.to_path_buf());
-        cfg.languages = detect_languages(base);
-
-        // Always index from the project root so we don't miss directories
-        // like crates/, packages/, modules/, etc.
-        cfg.roots = vec![PathBuf::from(".")];
-
-        Ok(cfg)
+        Ok(Config {
+            base: Some(base.to_path_buf()),
+            languages: detect_languages(base),
+            // Always index from the project root so we don't miss directories
+            // like crates/, packages/, modules/, etc.
+            roots: vec![PathBuf::from(".")],
+            ..Default::default()
+        })
     }
 
     /// Get all file extensions this config cares about.
     pub fn extensions(&self) -> Vec<String> {
-        self.languages
-            .iter()
-            .flat_map(|l| l.extensions.iter().cloned())
-            .collect()
+        self.languages.iter().flat_map(|l| l.extensions.iter().cloned()).collect()
     }
 }
 
@@ -216,10 +212,7 @@ fn detect_languages(base: &Path) -> Vec<DetectedLanguage> {
             }
         });
 
-        let has_files = lang
-            .extensions
-            .iter()
-            .any(|ext| has_files_with_extension(base, ext));
+        let has_files = lang.extensions.iter().any(|ext| has_files_with_extension(base, ext));
 
         if has_marker || has_files {
             detected.push(DetectedLanguage {
@@ -256,10 +249,8 @@ fn has_files_with_extension(base: &Path, ext: &str) -> bool {
         for entry in entries.filter_map(|e| e.ok()) {
             if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
                 let name = entry.file_name().to_string_lossy().to_string();
-                if !name.starts_with('.') && name != "node_modules" && name != "target" {
-                    if check(&entry.path()) {
-                        return true;
-                    }
+                if !name.starts_with('.') && name != "node_modules" && name != "target" && check(&entry.path()) {
+                    return true;
                 }
             }
         }

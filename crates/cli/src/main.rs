@@ -175,9 +175,7 @@ enum Commands {
 
 fn main() -> Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
-        )
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()))
         .with_writer(std::io::stderr)
         .init();
 
@@ -220,7 +218,10 @@ fn main() -> Result<()> {
         Commands::Status => {
             // Report only: never build an index just to show its status.
             if !ws.load_existing() {
-                println!("No index yet for {}. Any query (or `adaptive-codegraph index`) builds it.", base.display().to_string().trim_start_matches(r"\\?\"));
+                println!(
+                    "No index yet for {}. Any query (or `adaptive-codegraph index`) builds it.",
+                    base.display().to_string().trim_start_matches(r"\\?\")
+                );
                 return Ok(());
             }
             ws.status_text()
@@ -245,8 +246,23 @@ fn main() -> Result<()> {
                 Err(e) => format!("adaptive-codegraph: index unavailable ({e})"),
             }
         }
-        Commands::Grep { pattern, fixed, ignore_case, word, path, limit, flat, files_with_matches } => {
-            let q = TextQuery { pattern, fixed, ignore_case, word, path };
+        Commands::Grep {
+            pattern,
+            fixed,
+            ignore_case,
+            word,
+            path,
+            limit,
+            flat,
+            files_with_matches,
+        } => {
+            let q = TextQuery {
+                pattern,
+                fixed,
+                ignore_case,
+                word,
+                path,
+            };
             // Flat rows and file lists show no symbols: skip the graph.
             let (note, r) = ws.grep_cold(&q, json || !(flat || files_with_matches))?;
             if let Some(note) = note {
@@ -258,8 +274,17 @@ fn main() -> Result<()> {
             }
             if files_with_matches {
                 let mut seen = std::collections::BTreeSet::new();
-                r.matches.iter().filter(|m| seen.insert(m.hit.file.clone())).map(|m| format!("{}
-", m.hit.file)).collect()
+                r.matches
+                    .iter()
+                    .filter(|m| seen.insert(m.hit.file.clone()))
+                    .map(|m| {
+                        format!(
+                            "{}
+",
+                            m.hit.file
+                        )
+                    })
+                    .collect()
             } else if flat {
                 service::format_grep_flat(&r)
             } else {
@@ -271,9 +296,7 @@ fn main() -> Result<()> {
                 eprintln!("{note}");
             }
             match cmd {
-                Commands::Search { query, limit, kind, path } => {
-                    ws.search_text(&query, limit, kind.as_deref(), path.as_deref())?
-                }
+                Commands::Search { query, limit, kind, path } => ws.search_text(&query, limit, kind.as_deref(), path.as_deref())?,
                 Commands::SemanticSearch { query, limit } | Commands::Find { name: query, limit } => {
                     ws.search_text(&query, limit, None, None)?
                 }
@@ -302,7 +325,10 @@ fn main() -> Result<()> {
         }
     };
     if json {
-        println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "command": name, "text": out }))?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({ "command": name, "text": out }))?
+        );
     } else {
         print!("{out}");
     }
@@ -391,10 +417,7 @@ fn cmd_init(base: &Path) -> Result<()> {
     if base.join(".git").exists() {
         let content = std::fs::read_to_string(&gitignore).unwrap_or_default();
         if !content.contains(".adaptive-codegraph") {
-            let mut file = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&gitignore)?;
+            let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&gitignore)?;
             use std::io::Write;
             writeln!(file, "\n# Adaptive Codegraph index")?;
             writeln!(file, ".adaptive-codegraph/")?;
@@ -409,12 +432,7 @@ fn cmd_init(base: &Path) -> Result<()> {
     Ok(())
 }
 
-fn cmd_add_language(
-    base: &Path,
-    toml_file: &Path,
-    symbol_query: Option<&Path>,
-    edge_query: Option<&Path>,
-) -> Result<()> {
+fn cmd_add_language(base: &Path, toml_file: &Path, symbol_query: Option<&Path>, edge_query: Option<&Path>) -> Result<()> {
     let acg_dir = base.join(".adaptive-codegraph");
     let lang_dir = acg_dir.join("languages");
     let queries_dir = lang_dir.join("queries");
@@ -442,9 +460,6 @@ fn cmd_add_language(
         eprintln!("Installed queries/{}_edges.scm", def.id);
     }
 
-    eprintln!(
-        "\nLanguage '{}' added. Run `adaptive-codegraph index` to re-index.",
-        def.id
-    );
+    eprintln!("\nLanguage '{}' added. Run `adaptive-codegraph index` to re-index.", def.id);
     Ok(())
 }

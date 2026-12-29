@@ -30,8 +30,7 @@ pub fn incremental_reindex(
 ) -> anyhow::Result<IncrementalResult> {
     let prev = std::mem::take(store);
     let plugins = PluginRegistry::new();
-    let (new_store, _search, new_vectors, stats) =
-        index::update_index(config, registry, &plugins, Some(prev))?;
+    let (new_store, _search, new_vectors, stats) = index::update_index(config, registry, &plugins, Some(prev))?;
     *store = new_store;
     *vectors = new_vectors;
     Ok(IncrementalResult {

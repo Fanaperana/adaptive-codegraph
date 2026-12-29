@@ -53,10 +53,7 @@ fn snapshot(base: &Path, store: &Store) -> Graph {
         .map(|s| {
             let raw = s.file.clone();
             let n = crate::norm(&raw);
-            let file = n
-                .strip_prefix(&format!("{base_norm}/"))
-                .map(|x| x.to_string())
-                .unwrap_or(n);
+            let file = n.strip_prefix(&format!("{base_norm}/")).map(|x| x.to_string()).unwrap_or(n);
             Sym {
                 id: s.id,
                 name: s.name.clone(),
@@ -98,8 +95,7 @@ pub fn incremental_index(base: &Path, idx: &Path) -> Result<Graph> {
     let mut store = Store::load(&idx.join("graph.bin"))?;
     let search = SearchIndex::open(idx)?;
     let dim = embed::create_embedder().dim();
-    let mut vectors =
-        VectorIndex::load(&idx.join("vectors.bin")).unwrap_or_else(|_| VectorIndex::new(dim));
+    let mut vectors = VectorIndex::load(&idx.join("vectors.bin")).unwrap_or_else(|_| VectorIndex::new(dim));
     incremental::incremental_reindex(&cfg, &registry, &mut store, &search, &mut vectors)?;
     Ok(snapshot(base, &store))
 }
@@ -152,12 +148,7 @@ pub fn search_all(ctx: &SearchCtx, q: &str, k: usize) -> Result<(Hits, Hits, Opt
     let to = |v: Vec<(&adaptive_codegraph_core::model::Symbol, f32)>| -> Hits {
         v.into_iter().map(|(s, _)| (s.name.clone(), s.file.clone())).collect()
     };
-    let legacy = ctx
-        .search
-        .search_legacy(q, k)?
-        .into_iter()
-        .map(|h| (h.name, h.file))
-        .collect();
+    let legacy = ctx.search.search_legacy(q, k)?.into_iter().map(|h| (h.name, h.file)).collect();
     let lexical = to(query::search(&ctx.store, &ctx.search, q, k)?);
     let hybrid = if ctx.embedder.is_semantic() && ctx.vectors.as_ref().map(|v| !v.is_empty()).unwrap_or(false) {
         Some(to(query::hybrid_search(

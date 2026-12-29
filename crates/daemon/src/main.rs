@@ -18,11 +18,7 @@ use notify_debouncer_mini::new_debouncer;
 use adaptive_codegraph_core::service::Workspace;
 
 #[derive(Parser)]
-#[command(
-    name = "adaptive-codegraph-daemon",
-    version,
-    about = "Watch files and incrementally reindex"
-)]
+#[command(name = "adaptive-codegraph-daemon", version, about = "Watch files and incrementally reindex")]
 struct Cli {
     /// Path to workspace root
     #[arg(long, default_value = ".")]
@@ -35,9 +31,7 @@ struct Cli {
 
 fn main() -> Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
     let cli = Cli::parse();
@@ -52,9 +46,7 @@ fn main() -> Result<()> {
 
     let (tx, rx) = mpsc::channel();
     let mut debouncer = new_debouncer(Duration::from_millis(cli.debounce_ms), tx)?;
-    debouncer
-        .watcher()
-        .watch(&base, notify::RecursiveMode::Recursive)?;
+    debouncer.watcher().watch(&base, notify::RecursiveMode::Recursive)?;
     tracing::info!("Watching {}", base.display());
 
     loop {
@@ -67,10 +59,9 @@ fn main() -> Result<()> {
             Err(_) => break,
         };
         // Ignore our own writes and VCS internals.
-        let relevant = events.iter().any(|e| {
-            !e.path.starts_with(&index_dir)
-                && !e.path.components().any(|c| c.as_os_str() == ".git")
-        });
+        let relevant = events
+            .iter()
+            .any(|e| !e.path.starts_with(&index_dir) && !e.path.components().any(|c| c.as_os_str() == ".git"));
         if !relevant {
             continue;
         }

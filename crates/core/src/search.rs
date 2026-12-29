@@ -182,7 +182,9 @@ impl SearchIndex {
             &self.index,
             vec![self.fields.name, self.fields.fqname, self.fields.file_text, self.fields.signature],
         );
-        let Ok(parsed) = parser.parse_query(query) else { return Ok(Vec::new()) };
+        let Ok(parsed) = parser.parse_query(query) else {
+            return Ok(Vec::new());
+        };
         self.run(&*parsed, limit)
     }
 
@@ -198,12 +200,7 @@ impl SearchIndex {
         let mut hits = Vec::with_capacity(top_docs.len());
         for (score, addr) in top_docs {
             let doc: TantivyDocument = searcher.doc(addr)?;
-            let get = |f: Field| {
-                doc.get_first(f)
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string()
-            };
+            let get = |f: Field| doc.get_first(f).and_then(|v| v.as_str()).unwrap_or("").to_string();
             hits.push(SearchHit {
                 id: SymbolId::from_hex(&get(self.fields.id)).unwrap_or_default(),
                 name: get(self.fields.name),
@@ -257,11 +254,10 @@ pub fn split_ident(s: &str) -> String {
 }
 
 const STOPWORDS: &[&str] = &[
-    "a", "an", "the", "of", "to", "in", "for", "and", "or", "is", "it", "its", "that", "this",
-    "with", "from", "on", "by", "be", "are", "was", "how", "what", "which", "does", "do", "when",
-    "where", "all", "only", "after", "before", "their", "at", "as", "into", "if", "then", "so",
-    "can", "should", "i", "we", "you", "find", "code", "function", "method", "given", "some",
-    "any", "them", "they", "there", "has", "have", "were", "been", "being", "did",
+    "a", "an", "the", "of", "to", "in", "for", "and", "or", "is", "it", "its", "that", "this", "with", "from", "on", "by", "be", "are",
+    "was", "how", "what", "which", "does", "do", "when", "where", "all", "only", "after", "before", "their", "at", "as", "into", "if",
+    "then", "so", "can", "should", "i", "we", "you", "find", "code", "function", "method", "given", "some", "any", "them", "they", "there",
+    "has", "have", "were", "been", "being", "did",
 ];
 
 /// Turn free text into a list of search terms.

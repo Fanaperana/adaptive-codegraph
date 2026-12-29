@@ -122,12 +122,13 @@ impl TextIndex {
         let defaults = Config::default().exclude;
         let user: Vec<String> = config.exclude.iter().filter(|e| !defaults.contains(e)).cloned().collect();
         self.base = base.to_path_buf();
-        let max = if self.max_in_memory == 0 { MAX_IN_MEMORY } else { self.max_in_memory };
+        let max = if self.max_in_memory == 0 {
+            MAX_IN_MEMORY
+        } else {
+            self.max_in_memory
+        };
         let disk = walk_files(config, base, &user, u64::MAX, &|_| true)?;
-        let mut old: HashMap<String, TextFile> = std::mem::take(&mut self.files)
-            .into_iter()
-            .map(|f| (f.path.clone(), f))
-            .collect();
+        let mut old: HashMap<String, TextFile> = std::mem::take(&mut self.files).into_iter().map(|f| (f.path.clone(), f)).collect();
         let mut slots: Vec<Option<TextFile>> = Vec::with_capacity(disk.len());
         let mut to_read = Vec::new();
         for (i, d) in disk.iter().enumerate() {
@@ -146,7 +147,11 @@ impl TextIndex {
             .map(|&i| {
                 let d = &disk[i];
                 let large = d.size > max;
-                let bytes = if large { read_head(&d.abs, 8192) } else { std::fs::read(&d.abs).unwrap_or_default() };
+                let bytes = if large {
+                    read_head(&d.abs, 8192)
+                } else {
+                    std::fs::read(&d.abs).unwrap_or_default()
+                };
                 let binary = is_binary(&bytes);
                 let (content, tris) = if binary || large {
                     (String::new(), Vec::new())
@@ -154,7 +159,18 @@ impl TextIndex {
                     let text = decode(&bytes);
                     (text.clone(), trigrams(text.as_bytes()))
                 };
-                (i, TextFile { path: d.rel.clone(), mtime: d.mtime, size: d.size, binary, large, content, tris })
+                (
+                    i,
+                    TextFile {
+                        path: d.rel.clone(),
+                        mtime: d.mtime,
+                        size: d.size,
+                        binary,
+                        large,
+                        content,
+                        tris,
+                    },
+                )
             })
             .collect();
         for (i, f) in read {
@@ -166,7 +182,10 @@ impl TextIndex {
         }
         if changed > 0 {
             std::fs::create_dir_all(index_dir)?;
-            let saved = Saved { version: VERSION, files: self.files.clone() };
+            let saved = Saved {
+                version: VERSION,
+                files: self.files.clone(),
+            };
             let tmp = index_dir.join("text.bin.tmp");
             std::fs::write(&tmp, bincode::serialize(&saved)?)?;
             std::fs::rename(&tmp, Self::file_path(index_dir))?;
@@ -287,7 +306,11 @@ fn match_lines(re: &regex::Regex, path: &str, content: &str) -> Vec<TextHit> {
         line_no += bytes[scanned..m.start()].iter().filter(|&&b| b == b'\n').count() as u32;
         scanned = m.start();
         let start = bytes[..m.start()].iter().rposition(|&b| b == b'\n').map(|p| p + 1).unwrap_or(0);
-        let end = bytes[m.start()..].iter().position(|&b| b == b'\n').map(|p| m.start() + p).unwrap_or(bytes.len());
+        let end = bytes[m.start()..]
+            .iter()
+            .position(|&b| b == b'\n')
+            .map(|p| m.start() + p)
+            .unwrap_or(bytes.len());
         last_line_end = end + 1;
         let line = content[start..end].trim_end_matches('\r');
         let text: String = if line.chars().count() > MAX_LINE_CHARS {
@@ -297,7 +320,12 @@ fn match_lines(re: &regex::Regex, path: &str, content: &str) -> Vec<TextHit> {
         } else {
             line.to_string()
         };
-        out.push(TextHit { file: path.to_string(), line: line_no + 1, column: (m.start() - start + 1) as u32, text });
+        out.push(TextHit {
+            file: path.to_string(),
+            line: line_no + 1,
+            column: (m.start() - start + 1) as u32,
+            text,
+        });
     }
     out
 }
@@ -315,9 +343,15 @@ impl PathFilter {
         if p.contains(['*', '?', '[', '{']) {
             // `*.rs` should match in any folder, like ripgrep's -g.
             let g = if p.contains('/') { p } else { format!("**/{p}") };
-            Ok(Self { prefix: None, glob: Some(globset::Glob::new(&g)?.compile_matcher()) })
+            Ok(Self {
+                prefix: None,
+                glob: Some(globset::Glob::new(&g)?.compile_matcher()),
+            })
         } else {
-            Ok(Self { prefix: Some(p.trim_start_matches("./").to_string()), glob: None })
+            Ok(Self {
+                prefix: Some(p.trim_start_matches("./").to_string()),
+                glob: None,
+            })
         }
     }
 
@@ -342,7 +376,11 @@ fn is_binary(bytes: &[u8]) -> bool {
 /// byte-order mark) is converted, invalid UTF-8 is replaced.
 fn decode(bytes: &[u8]) -> String {
     let utf16 = |be: bool| {
-        let units = bytes[2..].chunks_exact(2).map(|c| if be { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) });
+        let units = bytes[2..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| if be { u16::from_be_bytes(*c) } else { u16::from_le_bytes(*c) });
         char::decode_utf16(units).map(|c| c.unwrap_or('\u{FFFD}')).collect()
     };
     if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
@@ -527,19 +565,43 @@ mod tests {
             ("b.toml", "[server]\nport = 8080\n"),
             ("c.md", "Call LOAD_CONFIG first.\n"),
         ]);
-        let r = t.search(&TextQuery { pattern: "load_config".into(), fixed: true, ..Default::default() }).unwrap();
+        let r = t
+            .search(&TextQuery {
+                pattern: "load_config".into(),
+                fixed: true,
+                ..Default::default()
+            })
+            .unwrap();
         assert_eq!(r.hits.len(), 1);
         assert_eq!((r.hits[0].file.as_str(), r.hits[0].line, r.hits[0].column), ("a.rs", 2, 13));
         // The trigram filter must keep c.md: trigrams are case-folded.
         assert_eq!(r.candidates, 2);
 
-        let r = t.search(&TextQuery { pattern: "load_config".into(), ignore_case: true, ..Default::default() }).unwrap();
+        let r = t
+            .search(&TextQuery {
+                pattern: "load_config".into(),
+                ignore_case: true,
+                ..Default::default()
+            })
+            .unwrap();
         assert_eq!(r.hits.len(), 2);
 
-        let r = t.search(&TextQuery { pattern: r"port\s*=\s*\d+".into(), ..Default::default() }).unwrap();
+        let r = t
+            .search(&TextQuery {
+                pattern: r"port\s*=\s*\d+".into(),
+                ..Default::default()
+            })
+            .unwrap();
         assert_eq!(r.hits[0].file, "b.toml");
 
-        let r = t.search(&TextQuery { pattern: "config".into(), ignore_case: true, path: Some("*.md".into()), ..Default::default() }).unwrap();
+        let r = t
+            .search(&TextQuery {
+                pattern: "config".into(),
+                ignore_case: true,
+                path: Some("*.md".into()),
+                ..Default::default()
+            })
+            .unwrap();
         assert_eq!(r.hits.len(), 1);
         assert_eq!(r.hits[0].file, "c.md");
     }
@@ -547,7 +609,13 @@ mod tests {
     #[test]
     fn word_and_multiple_matches_per_line() {
         let t = index(&[("a.py", "run(run_all(run))\nrerun()\n")]);
-        let r = t.search(&TextQuery { pattern: "run".into(), word: true, ..Default::default() }).unwrap();
+        let r = t
+            .search(&TextQuery {
+                pattern: "run".into(),
+                word: true,
+                ..Default::default()
+            })
+            .unwrap();
         assert_eq!(r.hits.len(), 1, "one hit per line");
         assert_eq!(r.hits[0].line, 1);
     }
@@ -568,7 +636,10 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(base.join("notes.txt"), "alpha gamma delta\n").unwrap();
         assert!(t.refresh(&cfg, base, &idx_dir).unwrap() >= 1);
-        let q = TextQuery { pattern: "gamma".into(), ..Default::default() };
+        let q = TextQuery {
+            pattern: "gamma".into(),
+            ..Default::default()
+        };
         assert_eq!(t.search(&q).unwrap().hits.len(), 1);
 
         // Reloaded from disk, the index gives the same answer.
@@ -587,9 +658,19 @@ mod tests {
         assert!(!is_binary(&utf16));
         assert_eq!(decode(&utf16), "utf16 target\n");
         let t = index(&[("bom.py", &decode(&bom)), ("e.txt", "a\n\n\nb\n")]);
-        let q = |p: &str| TextQuery { pattern: p.into(), ..Default::default() };
+        let q = |p: &str| TextQuery {
+            pattern: p.into(),
+            ..Default::default()
+        };
         assert_eq!(t.search(&q("^import")).unwrap().hits.len(), 2, "BOM does not hide line 1");
-        let lines: Vec<u32> = t.search(&q("^$")).unwrap().hits.iter().filter(|h| h.file == "e.txt").map(|h| h.line).collect();
+        let lines: Vec<u32> = t
+            .search(&q("^$"))
+            .unwrap()
+            .hits
+            .iter()
+            .filter(|h| h.file == "e.txt")
+            .map(|h| h.line)
+            .collect();
         assert_eq!(lines, [2, 3], "no phantom line after the final newline");
     }
 
@@ -601,14 +682,27 @@ mod tests {
         std::fs::write(base.join("big.txt"), &big).unwrap();
         std::fs::write(base.join("small.txt"), "needle too\n").unwrap();
         let idx_dir = base.join(".adaptive-codegraph");
-        let mut t = TextIndex { max_in_memory: 100, ..Default::default() };
+        let mut t = TextIndex {
+            max_in_memory: 100,
+            ..Default::default()
+        };
         t.refresh(&Config::default(), base, &idx_dir).unwrap();
-        let r = t.search(&TextQuery { pattern: "needle".into(), ..Default::default() }).unwrap();
+        let r = t
+            .search(&TextQuery {
+                pattern: "needle".into(),
+                ..Default::default()
+            })
+            .unwrap();
         let files: Vec<&str> = r.hits.iter().map(|h| h.file.as_str()).collect();
         assert_eq!(files, ["big.txt", "small.txt"]);
         assert_eq!(r.hits[0].line, 51);
         // A pattern with no literal still reaches the large file.
-        let r = t.search(&TextQuery { pattern: r"\w{3}dl\w".into(), ..Default::default() }).unwrap();
+        let r = t
+            .search(&TextQuery {
+                pattern: r"\w{3}dl\w".into(),
+                ..Default::default()
+            })
+            .unwrap();
         assert_eq!(r.hits.len(), 2);
     }
 }

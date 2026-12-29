@@ -19,9 +19,7 @@ use std::fmt;
 ///
 /// Computed as `BLAKE3(lang + ":" + kind + ":" + fqname + ":" + file)`
 /// truncated to 16 bytes. Stable across edits that don't rename/move.
-#[derive(
-    Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default,
-)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default)]
 pub struct SymbolId(pub [u8; 16]);
 
 impl SymbolId {
@@ -74,7 +72,7 @@ mod hex {
     }
 
     pub fn decode(s: &str) -> anyhow::Result<Vec<u8>> {
-        anyhow::ensure!(s.len() % 2 == 0, "odd-length hex string");
+        anyhow::ensure!(s.len().is_multiple_of(2), "odd-length hex string");
         (0..s.len())
             .step_by(2)
             .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(Into::into))
@@ -114,7 +112,15 @@ pub const CALLABLE_KINDS: &[&str] = &["function", "method", "macro", "class", "s
 
 /// Symbol kinds that define a type (and can own members).
 pub const TYPE_KINDS: &[&str] = &[
-    "class", "struct", "interface", "trait", "enum", "union", "type", "type_alias", "impl",
+    "class",
+    "struct",
+    "interface",
+    "trait",
+    "enum",
+    "union",
+    "type",
+    "type_alias",
+    "impl",
 ];
 
 /// A named entity extracted from source code.

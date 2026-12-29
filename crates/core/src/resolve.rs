@@ -75,19 +75,128 @@ const SELF_NAMES: &[&str] = &["self", "this", "Self", "cls"];
 
 /// Method names too common to guess from the name alone.
 const COMMON_METHODS: &[&str] = &[
-    "new", "len", "get", "set", "push", "pop", "insert", "remove", "clear", "iter", "map",
-    "filter", "find", "next", "clone", "to_string", "into", "from", "as_str", "unwrap", "expect",
-    "ok", "err", "is_empty", "contains", "join", "split", "trim", "append", "extend", "keys",
-    "values", "items", "update", "add", "delete", "has", "forEach", "then", "catch", "apply",
-    "call", "bind", "toString", "valueOf", "write", "read", "close", "open", "run", "start",
-    "stop", "send", "emit", "on", "off", "init", "reset", "flush", "size", "length", "format",
-    "parse", "equals", "hashCode", "sort", "reverse", "slice", "splice", "indexOf", "includes",
-    "some", "every", "reduce", "log", "error", "warn", "info", "debug", "print", "println",
-    "default", "build", "load", "save", "dispose", "handle", "execute", "process", "render",
-    "create", "lock", "borrow", "borrow_mut", "as_ref", "as_mut", "collect", "fmt", "eq",
-    "cmp", "hash", "drop", "deref", "index", "Get", "Set", "Close", "String", "Error",
-    "fire", "event", "register", "dispatch", "notify", "visit", "accept", "match", "test",
+    "new",
+    "len",
+    "get",
+    "set",
+    "push",
+    "pop",
+    "insert",
+    "remove",
+    "clear",
+    "iter",
+    "map",
+    "filter",
+    "find",
+    "next",
+    "clone",
+    "to_string",
+    "into",
+    "from",
+    "as_str",
+    "unwrap",
+    "expect",
+    "ok",
+    "err",
+    "is_empty",
+    "contains",
+    "join",
+    "split",
+    "trim",
+    "append",
+    "extend",
+    "keys",
+    "values",
+    "items",
+    "update",
+    "add",
+    "delete",
+    "has",
+    "forEach",
+    "then",
+    "catch",
+    "apply",
+    "call",
+    "bind",
+    "toString",
+    "valueOf",
+    "write",
+    "read",
+    "close",
+    "open",
+    "run",
+    "start",
+    "stop",
+    "send",
+    "emit",
+    "on",
+    "off",
+    "init",
+    "reset",
+    "flush",
+    "size",
+    "length",
+    "format",
+    "parse",
+    "equals",
+    "hashCode",
+    "sort",
+    "reverse",
+    "slice",
+    "splice",
+    "indexOf",
+    "includes",
+    "some",
+    "every",
+    "reduce",
+    "log",
+    "error",
+    "warn",
+    "info",
+    "debug",
+    "print",
+    "println",
+    "default",
+    "build",
+    "load",
+    "save",
+    "dispose",
+    "handle",
+    "execute",
+    "process",
+    "render",
+    "create",
+    "lock",
+    "borrow",
+    "borrow_mut",
+    "as_ref",
+    "as_mut",
+    "collect",
+    "fmt",
+    "eq",
+    "cmp",
+    "hash",
+    "drop",
+    "deref",
+    "index",
+    "Get",
+    "Set",
+    "Close",
+    "String",
+    "Error",
+    "fire",
+    "event",
+    "register",
+    "dispatch",
+    "notify",
+    "visit",
+    "accept",
+    "match",
+    "test",
 ];
+
+/// A linked reference: from, to, edge kind, confidence, line.
+type LinkedRef = (SymbolId, SymbolId, String, u8, u32);
 
 /// What an import binds.
 #[derive(Clone, Debug)]
@@ -162,11 +271,7 @@ pub struct Resolver<'a> {
 const MAX_DEPTH: u8 = 4;
 
 impl<'a> Resolver<'a> {
-    pub fn new(
-        facts: &'a BTreeMap<String, FileFacts>,
-        profiles: &HashMap<String, LangProfile>,
-        packages: &[Package],
-    ) -> Self {
+    pub fn new(facts: &'a BTreeMap<String, FileFacts>, profiles: &HashMap<String, LangProfile>, packages: &[Package]) -> Self {
         let mut r = Resolver {
             files: Vec::with_capacity(facts.len()),
             syms: AHashMap::new(),
@@ -186,7 +291,7 @@ impl<'a> Resolver<'a> {
             globs: Vec::new(),
             packages: {
                 let mut p = packages.to_vec();
-                p.sort_by(|a, b| b.name.len().cmp(&a.name.len()));
+                p.sort_by_key(|a| std::cmp::Reverse(a.name.len()));
                 p
             },
         };
@@ -296,11 +401,8 @@ impl<'a> Resolver<'a> {
 
     /// Resolve every raw reference and import into edges.
     pub fn resolve_all(&self) -> (Vec<Edge>, ResolveStats, Vec<Unlinked>) {
-        type Out = (Vec<(SymbolId, SymbolId, String, u8, u32)>, ResolveStats, Vec<Unlinked>);
-        let per_file: Vec<Out> = (0..self.files.len())
-            .into_par_iter()
-            .map(|fi| self.resolve_file(fi))
-            .collect();
+        type Out = (Vec<LinkedRef>, ResolveStats, Vec<Unlinked>);
+        let per_file: Vec<Out> = (0..self.files.len()).into_par_iter().map(|fi| self.resolve_file(fi)).collect();
 
         let mut stats = ResolveStats::default();
         let mut merged: AHashMap<(SymbolId, SymbolId, String), Edge> = AHashMap::new();
@@ -340,7 +442,7 @@ impl<'a> Resolver<'a> {
         (edges, stats, unlinked)
     }
 
-    fn resolve_file(&self, fi: usize) -> (Vec<(SymbolId, SymbolId, String, u8, u32)>, ResolveStats, Vec<Unlinked>) {
+    fn resolve_file(&self, fi: usize) -> (Vec<LinkedRef>, ResolveStats, Vec<Unlinked>) {
         let info = &self.files[fi];
         let mut out = Vec::new();
         let mut unlinked = Vec::new();
@@ -350,9 +452,7 @@ impl<'a> Resolver<'a> {
         if let Some(file_sym) = info.facts.symbols.first() {
             for imp in &info.facts.imports {
                 match self.imports[fi].get(imp.local.as_str()) {
-                    Some(ImportTarget::Symbol(id)) => {
-                        out.push((file_sym.id, *id, "imports".into(), 3, imp.line))
-                    }
+                    Some(ImportTarget::Symbol(id)) => out.push((file_sym.id, *id, "imports".into(), 3, imp.line)),
                     Some(ImportTarget::Module(files)) => {
                         for &f in files {
                             if let Some(t) = self.files[f].facts.symbols.first() {
@@ -377,7 +477,8 @@ impl<'a> Resolver<'a> {
                 // A name passed as a value is a callback only when it surely
                 // names a project function (not a same-named local).
                 Target::Sym(_, conf) if r.kind == "callback" && conf < confidence::CERTAIN => {}
-                Target::Sym(to, _) if r.kind == "callback" && !self.sym(to).is_some_and(|s| matches!(s.kind.as_str(), "function" | "method")) => {}
+                Target::Sym(to, _)
+                    if r.kind == "callback" && !self.sym(to).is_some_and(|s| matches!(s.kind.as_str(), "function" | "method")) => {}
                 Target::Sym(to, conf) => {
                     stats.resolved[conf as usize] += 1;
                     out.push((r.from, to, r.kind.clone(), conf, r.line));
@@ -391,7 +492,12 @@ impl<'a> Resolver<'a> {
                         stats.unresolved += 1;
                     }
                     if matches!(r.kind.as_str(), "calls" | "renders") {
-                        unlinked.push(Unlinked { from: r.from, name: r.name.clone(), line: r.line, ambiguous });
+                        unlinked.push(Unlinked {
+                            from: r.from,
+                            name: r.name.clone(),
+                            line: r.line,
+                            ambiguous,
+                        });
                     }
                 }
             }
@@ -500,7 +606,9 @@ impl<'a> Resolver<'a> {
 
     /// Direct members of type `owner` called `name` that can be called.
     fn callable_members(&self, owner: &str, name: &str) -> Vec<SymbolId> {
-        let Some(v) = self.members.get(&(owner, name)) else { return Vec::new() };
+        let Some(v) = self.members.get(&(owner, name)) else {
+            return Vec::new();
+        };
         v.iter()
             .copied()
             .filter(|id| {
@@ -514,8 +622,7 @@ impl<'a> Resolver<'a> {
     /// Supertypes of `owner`, nearest first (breadth-first, cycle-safe).
     fn supertypes(&self, owner: &str) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
-        let mut queue: std::collections::VecDeque<String> =
-            self.supers.get(owner).cloned().unwrap_or_default().into();
+        let mut queue: std::collections::VecDeque<String> = self.supers.get(owner).cloned().unwrap_or_default().into();
         while let Some(t) = queue.pop_front() {
             if t == owner || out.contains(&t) || out.len() > 32 {
                 continue;
@@ -613,7 +720,12 @@ impl<'a> Resolver<'a> {
         let all: Vec<SymbolId> = self
             .top_level
             .get(name)
-            .map(|v| v.iter().copied().filter(|id| self.sym(*id).map(|s| self.acceptable(s, tk)).unwrap_or(false)).collect())
+            .map(|v| {
+                v.iter()
+                    .copied()
+                    .filter(|id| self.sym(*id).map(|s| self.acceptable(s, tk)).unwrap_or(false))
+                    .collect()
+            })
             .unwrap_or_default();
 
         // 3. Same package (directory-scoped languages such as Go).
@@ -644,15 +756,7 @@ impl<'a> Resolver<'a> {
 
     // ── qualified calls: `Type::f()`, `module::f()` ────────────────────
 
-    fn resolve_qualified(
-        &self,
-        fi: usize,
-        from: SymbolId,
-        qualifier: &str,
-        name: &str,
-        tk: Option<&str>,
-        depth: u8,
-    ) -> Target {
+    fn resolve_qualified(&self, fi: usize, from: SymbolId, qualifier: &str, name: &str, tk: Option<&str>, depth: u8) -> Target {
         let q = strip_generics(qualifier.trim().trim_start_matches("::"));
         let segs: Vec<&str> = q.split("::").filter(|s| !s.is_empty()).collect();
         let Some(&last) = segs.last() else {
@@ -676,7 +780,11 @@ impl<'a> Resolver<'a> {
             match self.imports[fi].get(last) {
                 Some(ImportTarget::Module(files)) => {
                     let c = self.top_level_in(files, name);
-                    return if c.is_empty() { Target::Unknown } else { self.pick(fi, &c, confidence::CERTAIN) };
+                    return if c.is_empty() {
+                        Target::Unknown
+                    } else {
+                        self.pick(fi, &c, confidence::CERTAIN)
+                    };
                 }
                 Some(ImportTarget::Symbol(id)) => {
                     if let Some(s) = self.sym(*id) {
@@ -698,7 +806,11 @@ impl<'a> Resolver<'a> {
         let files = self.resolve_module(fi, &segs.join("::"));
         if !files.is_empty() {
             let c = self.top_level_in(&files, name);
-            return if c.is_empty() { Target::Unknown } else { self.pick(fi, &c, confidence::CERTAIN) };
+            return if c.is_empty() {
+                Target::Unknown
+            } else {
+                self.pick(fi, &c, confidence::CERTAIN)
+            };
         }
         Target::External
     }
@@ -806,7 +918,13 @@ impl<'a> Resolver<'a> {
         // A call or constructor as the receiver: `Child()`, `new Repo()`,
         // `Store::new()`: the type it returns or builds.
         if let Some(callee) = call_callee(e) {
-            let b = Binding { scope: from, name: String::new(), type_name: None, call: Some(callee.to_string()), iter: None };
+            let b = Binding {
+                scope: from,
+                name: String::new(),
+                type_name: None,
+                call: Some(callee.to_string()),
+                iter: None,
+            };
             return self.type_of_binding(fi, &b, depth + 1);
         }
 
@@ -892,7 +1010,9 @@ impl<'a> Resolver<'a> {
         if !is_ident(field) {
             return None;
         }
-        let RecvType::Type(t) = self.type_of(fi, from, head, depth + 1) else { return None };
+        let RecvType::Type(t) = self.type_of(fi, from, head, depth + 1) else {
+            return None;
+        };
         match self.field_raw_type(&t, field)? {
             (raw, None) => Some(raw),
             (_, Some(b)) => b.type_name.clone(),
@@ -999,7 +1119,7 @@ impl<'a> Resolver<'a> {
         let q = r.qualifier.as_deref().or(r.receiver.as_deref());
         if let Some(q) = q {
             let q = strip_generics(q);
-            let last = q.rsplit(|c| c == ':' || c == '.').next().unwrap_or(&q);
+            let last = q.rsplit([':', '.']).next().unwrap_or(&q);
             let files = match self.imports[fi].get(last) {
                 Some(ImportTarget::Module(files)) => files.clone(),
                 Some(ImportTarget::External) => return Target::External,
@@ -1011,7 +1131,11 @@ impl<'a> Resolver<'a> {
                     .into_iter()
                     .filter(|id| self.sym(*id).map(|s| s.is_type()).unwrap_or(false))
                     .collect();
-                return if c.is_empty() { Target::Unknown } else { self.pick(fi, &c, confidence::CERTAIN) };
+                return if c.is_empty() {
+                    Target::Unknown
+                } else {
+                    self.pick(fi, &c, confidence::CERTAIN)
+                };
             }
         }
         self.resolve_type_name(fi, r.from, &r.name)
@@ -1022,7 +1146,11 @@ impl<'a> Resolver<'a> {
     fn resolve_import(&self, fi: usize, imp: &Import, depth: u8) -> ImportTarget {
         let files = self.resolve_module(fi, &imp.path);
         let Some(item) = &imp.item else {
-            return if files.is_empty() { ImportTarget::External } else { ImportTarget::Module(files) };
+            return if files.is_empty() {
+                ImportTarget::External
+            } else {
+                ImportTarget::Module(files)
+            };
         };
         if !files.is_empty() {
             if item == "default" {
@@ -1059,7 +1187,11 @@ impl<'a> Resolver<'a> {
                 .facts
                 .symbols
                 .iter()
-                .find(|s| s.signature.as_deref().is_some_and(|sig| sig.trim_start().starts_with("export default")))
+                .find(|s| {
+                    s.signature
+                        .as_deref()
+                        .is_some_and(|sig| sig.trim_start().starts_with("export default"))
+                })
                 .map(|s| s.id)
         })
     }
@@ -1077,9 +1209,8 @@ impl<'a> Resolver<'a> {
         for &f in files {
             for imp in &self.files[f].facts.imports {
                 if imp.local == item {
-                    match self.resolve_import(f, imp, depth + 1) {
-                        t @ (ImportTarget::Symbol(_) | ImportTarget::Module(_)) => return Some(t),
-                        _ => {}
+                    if let t @ (ImportTarget::Symbol(_) | ImportTarget::Module(_)) = self.resolve_import(f, imp, depth + 1) {
+                        return Some(t);
                     }
                 } else if imp.local == "*" {
                     let g = self.resolve_module(f, &imp.path);
@@ -1130,7 +1261,7 @@ impl<'a> Resolver<'a> {
                     .and_then(|r| r.strip_prefix("::").or_else(|| r.strip_prefix('/')).or_else(|| r.strip_prefix('.')))
             };
             let Some(rest) = rest else { continue };
-            let rest_segs: Vec<&str> = rest.split(|c| c == ':' || c == '/' || c == '.').filter(|s| !s.is_empty()).collect();
+            let rest_segs: Vec<&str> = rest.split([':', '/', '.']).filter(|s| !s.is_empty()).collect();
             let roots = [pkg.dir.clone(), join_path(&pkg.dir, "src"), join_path(&pkg.dir, "lib")];
             for root in &roots {
                 let target = join_path(root, &rest_segs.join("/"));
@@ -1142,11 +1273,13 @@ impl<'a> Resolver<'a> {
 
         // Otherwise match module segments by suffix.
         let segs: Vec<&str> = p
-            .split(|c| c == ':' || c == '.' || c == '/')
+            .split([':', '.', '/'])
             .filter(|s| !s.is_empty() && !matches!(*s, "crate" | "self" | "super" | "@" | "~"))
             .collect();
         let Some(last) = segs.last() else { return Vec::new() };
-        let Some(cands) = self.module_files.get(*last) else { return Vec::new() };
+        let Some(cands) = self.module_files.get(*last) else {
+            return Vec::new();
+        };
 
         let mut best = 0;
         let mut out = Vec::new();
@@ -1218,10 +1351,13 @@ fn type_names_in(t: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for tok in t.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$' || c == ':' || c == '.')) {
         let tok = tok.trim_matches(|c| c == ':' || c == '.');
-        let name = tok.rsplit(|c| c == ':' || c == '.').next().unwrap_or(tok);
+        let name = tok.rsplit([':', '.']).next().unwrap_or(tok);
         if name.is_empty()
             || !name.chars().next().map(|c| c.is_alphabetic() || c == '_').unwrap_or(false)
-            || matches!(name, "mut" | "dyn" | "impl" | "const" | "readonly" | "Self" | "self" | "typeof" | "keyof" | "in" | "extends")
+            || matches!(
+                name,
+                "mut" | "dyn" | "impl" | "const" | "readonly" | "Self" | "self" | "typeof" | "keyof" | "in" | "extends"
+            )
         {
             continue;
         }
@@ -1317,9 +1453,7 @@ fn join_module_path(path: &str, item: &str, lang: &str) -> String {
 }
 
 fn is_ident(s: &str) -> bool {
-    !s.is_empty()
-        && s.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$')
-        && !s.chars().next().unwrap().is_ascii_digit()
+    !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$') && !s.chars().next().unwrap().is_ascii_digit()
 }
 
 /// `Vec::<u8>::new` → `Vec::new`, `foo<T>` → `foo`.

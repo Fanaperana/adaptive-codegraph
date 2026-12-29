@@ -114,11 +114,8 @@ fn find_languages_dir(base: &Path) -> Option<PathBuf> {
 
     // 4. Check XDG data home (~/.local/share/adaptive-codegraph/languages/)
     if let Ok(home) = std::env::var("HOME") {
-        let xdg_data =
-            std::env::var("XDG_DATA_HOME").unwrap_or_else(|_| format!("{home}/.local/share"));
-        let candidate = PathBuf::from(xdg_data)
-            .join("adaptive-codegraph")
-            .join(LANGUAGES_DIR);
+        let xdg_data = std::env::var("XDG_DATA_HOME").unwrap_or_else(|_| format!("{home}/.local/share"));
+        let candidate = PathBuf::from(xdg_data).join("adaptive-codegraph").join(LANGUAGES_DIR);
         if candidate.is_dir() {
             return Some(candidate);
         }
@@ -170,10 +167,7 @@ pub fn build_embedded_registry() -> anyhow::Result<ExtractorRegistry> {
 }
 
 /// Load a single language definition and create its extractor.
-fn load_language(
-    toml_path: &Path,
-    base: &Path,
-) -> anyhow::Result<(TreeSitterExtractor, Vec<String>)> {
+fn load_language(toml_path: &Path, base: &Path) -> anyhow::Result<(TreeSitterExtractor, Vec<String>)> {
     let text = std::fs::read_to_string(toml_path)?;
     let def: LanguageDef = toml::from_str(&text)?;
 
@@ -195,11 +189,7 @@ fn load_language(
     let symbol_query = if symbol_query_path.exists() {
         std::fs::read_to_string(&symbol_query_path)?
     } else {
-        tracing::warn!(
-            "No symbol query file for {}: {}",
-            def.id,
-            symbol_query_path.display()
-        );
+        tracing::warn!("No symbol query file for {}: {}", def.id, symbol_query_path.display());
         String::new()
     };
 
@@ -237,17 +227,9 @@ fn resolve_grammar(grammar: &str, lang_id: &str) -> anyhow::Result<tree_sitter::
             "go" => Ok(tree_sitter_go::LANGUAGE.into()),
             "typescript" => Ok(tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into()),
             "tsx" => Ok(tree_sitter_typescript::LANGUAGE_TSX.into()),
-            _ => anyhow::bail!(
-                "No built-in grammar for '{}'. Add a tree-sitter-{} crate.",
-                lang_id,
-                lang_id
-            ),
+            _ => anyhow::bail!("No built-in grammar for '{}'. Add a tree-sitter-{} crate.", lang_id, lang_id),
         }
     } else {
-        anyhow::bail!(
-            "External grammar loading not yet implemented for '{}': {}",
-            lang_id,
-            grammar
-        );
+        anyhow::bail!("External grammar loading not yet implemented for '{}': {}", lang_id, grammar);
     }
 }

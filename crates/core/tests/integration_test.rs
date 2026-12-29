@@ -12,17 +12,10 @@ use std::path::Path;
 fn make_extractor(lang: &str) -> TreeSitterExtractor {
     // Read query files from the workspace languages/ directory
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let languages_dir = Path::new(manifest_dir)
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("languages");
+    let languages_dir = Path::new(manifest_dir).parent().unwrap().parent().unwrap().join("languages");
 
-    let symbol_query =
-        std::fs::read_to_string(languages_dir.join(format!("queries/{lang}.scm"))).unwrap();
-    let edge_query =
-        std::fs::read_to_string(languages_dir.join(format!("queries/{lang}_edges.scm"))).unwrap();
+    let symbol_query = std::fs::read_to_string(languages_dir.join(format!("queries/{lang}.scm"))).unwrap();
+    let edge_query = std::fs::read_to_string(languages_dir.join(format!("queries/{lang}_edges.scm"))).unwrap();
 
     let ts_language = match lang {
         "rust" => tree_sitter_rust::LANGUAGE.into(),
@@ -49,17 +42,10 @@ fn make_extractor(lang: &str) -> TreeSitterExtractor {
 /// Helper: make a TSX extractor (uses typescript grammar in TSX mode).
 fn make_tsx_extractor() -> TreeSitterExtractor {
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let languages_dir = Path::new(manifest_dir)
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("languages");
+    let languages_dir = Path::new(manifest_dir).parent().unwrap().parent().unwrap().join("languages");
 
-    let symbol_query =
-        std::fs::read_to_string(languages_dir.join("queries/typescript.scm")).unwrap();
-    let edge_query =
-        std::fs::read_to_string(languages_dir.join("queries/typescript_edges.scm")).unwrap();
+    let symbol_query = std::fs::read_to_string(languages_dir.join("queries/typescript.scm")).unwrap();
+    let edge_query = std::fs::read_to_string(languages_dir.join("queries/typescript_edges.scm")).unwrap();
 
     let config = TreeSitterConfig {
         lang_id: "typescript".to_string(),
@@ -77,16 +63,10 @@ fn make_tsx_extractor() -> TreeSitterExtractor {
 fn extract_fixture(lang: &str, filename: &str) -> ExtractionResult {
     let extractor = make_extractor(lang);
     let manifest_dir = env!("CARGO_MANIFEST_DIR");
-    let fixtures_dir = Path::new(manifest_dir)
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("tests/fixtures");
+    let fixtures_dir = Path::new(manifest_dir).parent().unwrap().parent().unwrap().join("tests/fixtures");
 
     let file_path = fixtures_dir.join(filename);
-    let content = std::fs::read(&file_path)
-        .unwrap_or_else(|e| panic!("Failed to read {}: {e}", file_path.display()));
+    let content = std::fs::read(&file_path).unwrap_or_else(|e| panic!("Failed to read {}: {e}", file_path.display()));
     extractor
         .extract(&file_path, &content)
         .unwrap_or_else(|e| panic!("Extraction failed for {}: {e}", file_path.display()))
@@ -119,10 +99,7 @@ fn has_symbol(result: &ExtractionResult, name: &str) -> bool {
 
 /// Check that a symbol with name and kind exists.
 fn has_symbol_of_kind(result: &ExtractionResult, name: &str, kind: &str) -> bool {
-    result
-        .symbols
-        .iter()
-        .any(|s| s.name == name && s.kind == kind)
+    result.symbols.iter().any(|s| s.name == name && s.kind == kind)
 }
 
 // ─── Rust ───────────────────────────────────────────────────────────────
@@ -130,11 +107,7 @@ fn has_symbol_of_kind(result: &ExtractionResult, name: &str, kind: &str) -> bool
 #[test]
 fn rust_extracts_symbols() {
     let r = extract_fixture("rust", "rust/edge_cases.rs");
-    assert!(
-        r.symbols.len() >= 20,
-        "Expected ≥20 Rust symbols, got {}",
-        r.symbols.len()
-    );
+    assert!(r.symbols.len() >= 20, "Expected ≥20 Rust symbols, got {}", r.symbols.len());
 }
 
 #[test]
@@ -168,19 +141,13 @@ fn rust_macros() {
 fn rust_fields_and_variants() {
     let r = extract_fixture("rust", "rust/edge_cases.rs");
     assert!(count_kind(&r, "field") >= 1, "Should have fields");
-    assert!(
-        count_kind(&r, "enum_variant") >= 1,
-        "Should have enum variants"
-    );
+    assert!(count_kind(&r, "enum_variant") >= 1, "Should have enum variants");
 }
 
 #[test]
 fn rust_has_edges() {
     let r = extract_fixture("rust", "rust/edge_cases.rs");
-    assert!(
-        !r.refs.is_empty(),
-        "Should have unresolved call edges"
-    );
+    assert!(!r.refs.is_empty(), "Should have unresolved call edges");
 }
 
 // ─── Python ─────────────────────────────────────────────────────────────
@@ -188,11 +155,7 @@ fn rust_has_edges() {
 #[test]
 fn python_extracts_symbols() {
     let r = extract_fixture("python", "python/edge_cases.py");
-    assert!(
-        r.symbols.len() >= 30,
-        "Expected ≥30 Python symbols, got {}",
-        r.symbols.len()
-    );
+    assert!(r.symbols.len() >= 30, "Expected ≥30 Python symbols, got {}", r.symbols.len());
 }
 
 #[test]
@@ -234,11 +197,7 @@ fn python_decorated_functions() {
 #[test]
 fn typescript_extracts_symbols() {
     let r = extract_fixture("typescript", "typescript/edge_cases.ts");
-    assert!(
-        r.symbols.len() >= 25,
-        "Expected ≥25 TypeScript symbols, got {}",
-        r.symbols.len()
-    );
+    assert!(r.symbols.len() >= 25, "Expected ≥25 TypeScript symbols, got {}", r.symbols.len());
 }
 
 #[test]
@@ -287,11 +246,7 @@ fn typescript_namespace_members() {
 #[test]
 fn tsx_extracts_symbols() {
     let r = extract_tsx_fixture("typescript/edge_cases.tsx");
-    assert!(
-        r.symbols.len() >= 10,
-        "Expected ≥10 TSX symbols, got {}",
-        r.symbols.len()
-    );
+    assert!(r.symbols.len() >= 10, "Expected ≥10 TSX symbols, got {}", r.symbols.len());
 }
 
 #[test]
@@ -314,11 +269,7 @@ fn tsx_hooks() {
 #[test]
 fn javascript_extracts_symbols() {
     let r = extract_fixture("javascript", "javascript/edge_cases.js");
-    assert!(
-        r.symbols.len() >= 15,
-        "Expected ≥15 JavaScript symbols, got {}",
-        r.symbols.len()
-    );
+    assert!(r.symbols.len() >= 15, "Expected ≥15 JavaScript symbols, got {}", r.symbols.len());
 }
 
 #[test]
@@ -352,10 +303,7 @@ fn javascript_variables() {
 #[test]
 fn javascript_has_edges() {
     let r = extract_fixture("javascript", "javascript/edge_cases.js");
-    assert!(
-        !r.refs.is_empty(),
-        "Should have call/import edges"
-    );
+    assert!(!r.refs.is_empty(), "Should have call/import edges");
 }
 
 // ─── JSX ────────────────────────────────────────────────────────────────
@@ -363,11 +311,7 @@ fn javascript_has_edges() {
 #[test]
 fn jsx_extracts_symbols() {
     let r = extract_fixture("javascript", "javascript/edge_cases.jsx");
-    assert!(
-        r.symbols.len() >= 8,
-        "Expected ≥8 JSX symbols, got {}",
-        r.symbols.len()
-    );
+    assert!(r.symbols.len() >= 8, "Expected ≥8 JSX symbols, got {}", r.symbols.len());
 }
 
 #[test]
@@ -384,11 +328,7 @@ fn jsx_components() {
 #[test]
 fn go_extracts_symbols() {
     let r = extract_fixture("go", "go/edge_cases.go");
-    assert!(
-        r.symbols.len() >= 20,
-        "Expected ≥20 Go symbols, got {}",
-        r.symbols.len()
-    );
+    assert!(r.symbols.len() >= 20, "Expected ≥20 Go symbols, got {}", r.symbols.len());
 }
 
 #[test]
@@ -439,20 +379,13 @@ fn go_constants_and_variables() {
 #[test]
 fn c_extracts_symbols() {
     let r = extract_fixture("c", "c/edge_cases.c");
-    assert!(
-        r.symbols.len() >= 15,
-        "Expected ≥15 C symbols, got {}",
-        r.symbols.len()
-    );
+    assert!(r.symbols.len() >= 15, "Expected ≥15 C symbols, got {}", r.symbols.len());
 }
 
 #[test]
 fn c_structs() {
     let r = extract_fixture("c", "c/edge_cases.c");
-    assert!(
-        count_kind(&r, "struct") >= 2,
-        "Should have multiple structs"
-    );
+    assert!(count_kind(&r, "struct") >= 2, "Should have multiple structs");
 }
 
 #[test]
@@ -487,19 +420,13 @@ fn c_enums() {
 #[test]
 fn c_typedefs() {
     let r = extract_fixture("c", "c/edge_cases.c");
-    assert!(
-        count_kind(&r, "type_alias") >= 2,
-        "Should have typedef aliases"
-    );
+    assert!(count_kind(&r, "type_alias") >= 2, "Should have typedef aliases");
 }
 
 #[test]
 fn c_has_edges() {
     let r = extract_fixture("c", "c/edge_cases.c");
-    assert!(
-        !r.refs.is_empty(),
-        "Should have call edges in C"
-    );
+    assert!(!r.refs.is_empty(), "Should have call edges in C");
 }
 
 // ─── Cross-cutting concerns ─────────────────────────────────────────────
@@ -516,11 +443,7 @@ fn all_symbols_have_nonempty_names() {
     ] {
         let r = extract_fixture(lang, file);
         for sym in &r.symbols {
-            assert!(
-                !sym.name.is_empty(),
-                "Empty symbol name in {lang}/{file}: {:?}",
-                sym
-            );
+            assert!(!sym.name.is_empty(), "Empty symbol name in {lang}/{file}: {:?}", sym);
         }
     }
 }
@@ -605,10 +528,7 @@ fn all_bundled_languages_load() {
     let registry = adaptive_codegraph_core::lang::build_registry(root).unwrap();
     let mut langs = registry.languages();
     langs.sort();
-    assert_eq!(
-        langs,
-        vec!["c", "go", "javascript", "python", "rust", "tsx", "typescript"]
-    );
+    assert_eq!(langs, vec!["c", "go", "javascript", "python", "rust", "tsx", "typescript"]);
 }
 
 /// Without a `languages/` folder the built-in definitions are used.
@@ -617,9 +537,6 @@ fn embedded_languages_load() {
     let registry = adaptive_codegraph_core::lang::build_embedded_registry().unwrap();
     let mut langs = registry.languages();
     langs.sort();
-    assert_eq!(
-        langs,
-        vec!["c", "go", "javascript", "python", "rust", "tsx", "typescript"]
-    );
+    assert_eq!(langs, vec!["c", "go", "javascript", "python", "rust", "tsx", "typescript"]);
     assert!(registry.for_extension("tsx").is_some());
 }

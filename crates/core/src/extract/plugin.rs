@@ -18,13 +18,7 @@ pub trait EdgePattern: Send + Sync {
 
     /// Apply this pattern to extracted symbols and raw source content.
     /// May add new edges (or even new symbols) to the result.
-    fn apply(
-        &self,
-        file_path: &str,
-        content: &str,
-        result: &mut ExtractionResult,
-        symbol_index: &HashMap<String, SymbolId>,
-    );
+    fn apply(&self, file_path: &str, content: &str, result: &mut ExtractionResult, symbol_index: &HashMap<String, SymbolId>);
 }
 
 /// A simple regex-based edge pattern.
@@ -43,13 +37,7 @@ impl EdgePattern for RegexEdgePattern {
         &self.name
     }
 
-    fn apply(
-        &self,
-        _file_path: &str,
-        content: &str,
-        result: &mut ExtractionResult,
-        symbol_index: &HashMap<String, SymbolId>,
-    ) {
+    fn apply(&self, _file_path: &str, content: &str, result: &mut ExtractionResult, symbol_index: &HashMap<String, SymbolId>) {
         for cap in self.pattern.captures_iter(content) {
             let from_name = cap.get(self.from_group).map(|m| m.as_str());
             let to_name = cap.get(self.to_group).map(|m| m.as_str());
@@ -70,9 +58,7 @@ pub struct PluginRegistry {
 
 impl PluginRegistry {
     pub fn new() -> Self {
-        Self {
-            patterns: Vec::new(),
-        }
+        Self { patterns: Vec::new() }
     }
 
     pub fn register(&mut self, pattern: Box<dyn EdgePattern>) {
@@ -80,13 +66,7 @@ impl PluginRegistry {
     }
 
     /// Apply all registered patterns to a file's extraction result.
-    pub fn apply_all(
-        &self,
-        file_path: &str,
-        content: &str,
-        result: &mut ExtractionResult,
-        symbol_index: &HashMap<String, SymbolId>,
-    ) {
+    pub fn apply_all(&self, file_path: &str, content: &str, result: &mut ExtractionResult, symbol_index: &HashMap<String, SymbolId>) {
         for pattern in &self.patterns {
             pattern.apply(file_path, content, result, symbol_index);
         }

@@ -62,10 +62,7 @@ impl Store {
     }
 
     /// Build a store from per-file facts, resolving all references.
-    pub fn from_facts(
-        facts: BTreeMap<String, FileFacts>,
-        profiles: HashMap<String, LangProfile>,
-    ) -> Self {
+    pub fn from_facts(facts: BTreeMap<String, FileFacts>, profiles: HashMap<String, LangProfile>) -> Self {
         Self::from_facts_with_packages(facts, profiles, Vec::new())
     }
 
@@ -180,9 +177,7 @@ impl Store {
         results.sort_by(|a, b| {
             let ea = a.name.eq_ignore_ascii_case(needle);
             let eb = b.name.eq_ignore_ascii_case(needle);
-            eb.cmp(&ea)
-                .then(a.name.len().cmp(&b.name.len()))
-                .then(a.fqname.cmp(&b.fqname))
+            eb.cmp(&ea).then(a.name.len().cmp(&b.name.len())).then(a.fqname.cmp(&b.fqname))
         });
         results
     }
@@ -198,16 +193,11 @@ impl Store {
     }
 
     /// Find symbols by name, filtered by kind and/or language.
-    pub fn find_filtered(
-        &self,
-        needle: &str,
-        kind: Option<&str>,
-        lang: Option<&str>,
-    ) -> Vec<&Symbol> {
+    pub fn find_filtered(&self, needle: &str, kind: Option<&str>, lang: Option<&str>) -> Vec<&Symbol> {
         self.find_by_name(needle)
             .into_iter()
-            .filter(|s| kind.map_or(true, |k| s.kind == k))
-            .filter(|s| lang.map_or(true, |l| s.lang == l))
+            .filter(|s| kind.is_none_or(|k| s.kind == k))
+            .filter(|s| lang.is_none_or(|l| s.lang == l))
             .collect()
     }
 
@@ -368,14 +358,7 @@ mod tests {
     use crate::model::{Edge, Span, Symbol};
 
     fn make_sym(lang: &str, kind: &str, name: &str, file: &str) -> Symbol {
-        Symbol::new(
-            lang,
-            kind,
-            name,
-            &format!("{}::{}", file, name),
-            file,
-            Span::default(),
-        )
+        Symbol::new(lang, kind, name, format!("{}::{}", file, name), file, Span::default())
     }
 
     #[test]
