@@ -1,0 +1,11 @@
+**/target
+**/.adaptive-codegraph
+.git
+.github
+/bench
+/docs
+/plugin
+/tests
+*.md
+Dockerfile
+.dockerignore
