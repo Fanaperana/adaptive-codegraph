@@ -92,7 +92,7 @@ pub fn full_index(base: &Path, idx: &Path) -> Result<Graph> {
 pub fn incremental_index(base: &Path, idx: &Path) -> Result<Graph> {
     let cfg = config(base, idx)?;
     let registry = lang::build_registry(base)?;
-    let mut store = Store::load(&idx.join("graph.bin"))?;
+    let mut store = Store::load(idx)?;
     let search = SearchIndex::open(idx)?;
     let dim = embed::create_embedder().dim();
     let mut vectors = VectorIndex::load(&idx.join("vectors.bin")).unwrap_or_else(|_| VectorIndex::new(dim));
@@ -102,7 +102,7 @@ pub fn incremental_index(base: &Path, idx: &Path) -> Result<Graph> {
 
 /// Symbols affected by changing `id` (transitive), as IDs.
 pub fn impact_ids(idx: &Path, id: SymbolId, dispatch: bool) -> Result<Vec<SymbolId>> {
-    let store = Store::load(&idx.join("graph.bin"))?;
+    let store = Store::load(idx)?;
     Ok(adaptive_codegraph_core::insight::impact_with(&store, id, 10, 10_000, dispatch)
         .into_iter()
         .map(|e| e.id)
@@ -133,7 +133,7 @@ pub struct SearchCtx {
 
 pub fn search_ctx(idx: &Path) -> Result<SearchCtx> {
     Ok(SearchCtx {
-        store: Store::load(&idx.join("graph.bin"))?,
+        store: Store::load(idx)?,
         search: SearchIndex::open(idx)?,
         vectors: VectorIndex::load(&idx.join("vectors.bin")).ok(),
         embedder: embed::create_embedder(),
@@ -168,7 +168,7 @@ pub fn search_all(ctx: &SearchCtx, q: &str, k: usize) -> Result<(Hits, Hits, Opt
 /// Average text size of a depth-1 neighborhood for the `n` most connected
 /// symbols, plus average query time (load excluded).
 pub fn neighborhood_cost(idx: &Path, n: usize) -> Result<(usize, f64)> {
-    let store = Store::load(&idx.join("graph.bin"))?;
+    let store = Store::load(idx)?;
     let mut ids: Vec<(usize, SymbolId)> = store
         .by_id
         .iter()

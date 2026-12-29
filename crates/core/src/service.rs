@@ -216,7 +216,7 @@ impl Workspace {
             return;
         }
         let t = Instant::now();
-        if let Ok(s) = Store::load(&self.index_dir().join("graph.bin")) {
+        if let Ok(s) = Store::load(&self.index_dir()) {
             index::timing("load graph", t);
             self.store = Some(s);
             let t = Instant::now();

@@ -4,17 +4,28 @@
 //! indexes for O(1) lookup by ID, file, and name. Persistence via bincode.
 
 use crate::extract::LangProfile;
-use crate::model::{Edge, FileFacts, Symbol, SymbolId};
+use crate::model::{Binding, Edge, FileFacts, Import, RawRef, Span, Symbol, SymbolId};
 use crate::resolve::{self, Package, ResolveStats, Unlinked};
-use ahash::AHashMap;
+use ahash::{AHashMap, AHashSet};
 use petgraph::stable_graph::{NodeIndex, StableDiGraph};
 use petgraph::visit::{EdgeRef, IntoEdgeReferences};
 use petgraph::Direction;
+use rayon::prelude::*;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
+use std::io::{BufWriter, Write};
+use std::path::Path;
 
 /// Bump when the on-disk format changes; older indexes must be rebuilt.
-pub const FORMAT_VERSION: u32 = 5;
+pub const FORMAT_VERSION: u32 = 6;
+
+const GRAPH_FILE: &str = "graph.bin";
+const DETAILS_FILE: &str = "refs.bin";
+/// Files per section: sections are decoded in parallel.
+const FILES_PER_SECTION: usize = 64;
+const EDGES_PER_SECTION: usize = 16_384;
 
 /// Data carried by a graph edge.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -28,15 +39,100 @@ pub struct EdgeData {
     pub count: u32,
 }
 
+/// Everything in `graph.bin` that is not a symbol or an edge.
 #[derive(Serialize, Deserialize)]
-struct SerializedStore {
-    version: u32,
-    facts: Vec<FileFacts>,
-    edges: Vec<Edge>,
+struct Head {
     profiles: HashMap<String, LangProfile>,
     packages: Vec<Package>,
     stats: ResolveStats,
     unlinked: Vec<Unlinked>,
+}
+
+/// One file in `graph.bin`: enough to answer queries.
+#[derive(Serialize, Deserialize)]
+struct FileSymbols<'a> {
+    file: Cow<'a, str>,
+    lang: Cow<'a, str>,
+    mtime: u128,
+    size: u64,
+    symbols: Cow<'a, [Symbol]>,
+}
+
+/// [`FileSymbols`] without copying a string: the same bytes, borrowed.
+#[derive(Deserialize)]
+struct FileView<'a> {
+    file: &'a str,
+    lang: &'a str,
+    mtime: u128,
+    size: u64,
+    #[serde(borrow)]
+    symbols: Vec<SymbolView<'a>>,
+}
+
+/// [`Symbol`] as stored, borrowed. Field order must match.
+#[derive(Deserialize)]
+struct SymbolView<'a> {
+    id: SymbolId,
+    lang: &'a str,
+    kind: &'a str,
+    name: &'a str,
+    fqname: &'a str,
+    file: &'a str,
+    span: Span,
+    signature: Option<&'a str>,
+    doc: Option<&'a str>,
+    container: Option<&'a str>,
+    type_hint: Option<&'a str>,
+    parent: Option<SymbolId>,
+}
+
+impl SymbolView<'_> {
+    fn to_symbol(&self) -> Symbol {
+        let owned = |s: Option<&str>| s.map(str::to_string);
+        Symbol {
+            id: self.id,
+            lang: self.lang.into(),
+            kind: self.kind.into(),
+            name: self.name.into(),
+            fqname: self.fqname.into(),
+            file: self.file.into(),
+            span: self.span.clone(),
+            signature: owned(self.signature),
+            doc: owned(self.doc),
+            container: owned(self.container),
+            type_hint: owned(self.type_hint),
+            parent: self.parent,
+        }
+    }
+}
+
+/// Which symbols [`Store::load_slice`] keeps.
+#[derive(Default)]
+pub struct Slice {
+    pub names: AHashSet<String>,
+    pub ids: AHashSet<SymbolId>,
+    /// Ends of file paths, such as `src/store.rs`: the whole file is kept.
+    pub paths: Vec<String>,
+}
+
+impl Slice {
+    fn has_file(&self, file: &str) -> bool {
+        self.paths.iter().any(|p| ends_with_path(file, p))
+    }
+}
+
+/// Whether `file` is `path`, or ends with it at a folder boundary.
+pub fn ends_with_path(file: &str, path: &str) -> bool {
+    file.strip_suffix(path).is_some_and(|rest| rest.is_empty() || rest.ends_with('/'))
+}
+
+/// One file in `refs.bin`: raw facts that only re-resolution needs.
+#[derive(Serialize, Deserialize)]
+struct FileDetails<'a> {
+    file: Cow<'a, str>,
+    refs: Cow<'a, [RawRef]>,
+    imports: Cow<'a, [Import]>,
+    bindings: Cow<'a, [Binding]>,
 }
 
 /// The in-memory graph with side indexes.
@@ -46,7 +142,9 @@ pub struct Store {
     pub by_id: AHashMap<SymbolId, NodeIndex>,
     pub by_file: AHashMap<String, Vec<SymbolId>>,
     pub by_name_ci: AHashMap<String, Vec<SymbolId>>,
-    /// Raw per-file facts, keyed by workspace-relative path.
+    /// Raw per-file facts, keyed by workspace-relative path. After
+    /// [`Store::load`] they hold only file stamps, until
+    /// [`Store::load_details`] reads the rest.
     pub facts: BTreeMap<String, FileFacts>,
     pub profiles: HashMap<String, LangProfile>,
     /// Package / crate roots (for cross-package imports).
@@ -54,6 +152,9 @@ pub struct Store {
     pub stats: ResolveStats,
     /// Calls the resolver could not link (possible callers).
     pub unlinked: Vec<Unlinked>,
+    /// Set while the raw facts are still on disk: the stamp that `refs.bin`
+    /// must carry to belong to this graph.
+    details_on_disk: Option<u64>,
 }
 
 impl Store {
@@ -296,60 +397,238 @@ impl Store {
         self.facts.len()
     }
 
-    /// Serialize to bytes for persistence.
-    pub fn serialize(&self) -> anyhow::Result<Vec<u8>> {
-        let ss = SerializedStore {
-            version: FORMAT_VERSION,
-            facts: self.facts.values().cloned().collect(),
-            edges: self.all_edges(),
+    /// Save to `dir` as two files: `graph.bin`, read by every command, and
+    /// `refs.bin`, read only when files changed.
+    pub fn save(&self, dir: &Path) -> anyhow::Result<()> {
+        anyhow::ensure!(self.details_on_disk.is_none(), "cannot save a store without its raw facts");
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0)
+            ^ (u64::from(std::process::id()) << 48);
+        let facts: Vec<&FileFacts> = self.facts.values().collect();
+
+        let details = sections(&facts, FILES_PER_SECTION, |f| FileDetails {
+            file: Cow::Borrowed(&f.file),
+            refs: Cow::Borrowed(&f.refs),
+            imports: Cow::Borrowed(&f.imports),
+            bindings: Cow::Borrowed(&f.bindings),
+        })?;
+        // The graph goes last: a crash in between leaves the old graph with
+        // details that do not match, which `load_details` detects.
+        write_sections(&dir.join(DETAILS_FILE), stamp, &[details])?;
+
+        let head = bincode::serialize(&Head {
             profiles: self.profiles.clone(),
             packages: self.packages.clone(),
             stats: self.stats.clone(),
             unlinked: self.unlinked.clone(),
-        };
-        Ok(bincode::serialize(&ss)?)
+        })?;
+        let files = sections(&facts, FILES_PER_SECTION, |f| FileSymbols {
+            file: Cow::Borrowed(&f.file),
+            lang: Cow::Borrowed(&f.lang),
+            mtime: f.mtime,
+            size: f.size,
+            symbols: Cow::Borrowed(&f.symbols),
+        })?;
+        let edges = sections(&self.all_edges(), EDGES_PER_SECTION, |e| e.clone())?;
+        write_sections(&dir.join(GRAPH_FILE), stamp, &[vec![head], files, edges])
     }
 
-    /// Deserialize from bytes (no re-resolution needed).
-    pub fn deserialize(data: &[u8]) -> anyhow::Result<Self> {
-        let version: u32 = bincode::deserialize(data.get(..4).unwrap_or(&[])).unwrap_or(0);
-        anyhow::ensure!(
-            version == FORMAT_VERSION,
-            "index format v{version} is outdated (need v{FORMAT_VERSION}); rebuild with `adaptive-codegraph index`"
-        );
-        let ss: SerializedStore = bincode::deserialize(data)?;
+    /// Load the graph from `dir`, without the raw facts.
+    pub fn load(dir: &Path) -> anyhow::Result<Self> {
+        let data = std::fs::read(dir.join(GRAPH_FILE))?;
+        let (stamp, groups) = read_sections(&data)?;
+        let [head, files, edges] = groups.as_slice() else {
+            anyhow::bail!("{GRAPH_FILE} is damaged");
+        };
+        let head: Head = bincode::deserialize(head.first().copied().unwrap_or(&[]))?;
+        let (files, edges) = rayon::join(|| decode::<FileSymbols>(files), || decode::<Edge>(edges));
+        let (files, edges) = (files?, edges?);
+
+        let count = files.iter().flatten().map(|f| f.symbols.len()).sum();
         let mut store = Self {
-            facts: ss.facts.into_iter().map(|f| (f.file.clone(), f)).collect(),
-            profiles: ss.profiles,
-            packages: ss.packages,
-            stats: ss.stats,
-            unlinked: ss.unlinked,
+            graph: StableDiGraph::with_capacity(count, edges.iter().map(Vec::len).sum()),
+            by_id: AHashMap::with_capacity(count),
+            by_name_ci: AHashMap::with_capacity(count),
+            profiles: head.profiles,
+            packages: head.packages,
+            stats: head.stats,
+            unlinked: head.unlinked,
+            details_on_disk: Some(stamp),
             ..Default::default()
         };
-        let syms: Vec<Symbol> = store.facts.values().flat_map(|f| f.symbols.iter().cloned()).collect();
-        for s in syms {
-            store.insert_symbol(s);
+        for f in files.into_iter().flatten() {
+            // The graph owns the symbols; `load_details` copies them back.
+            for s in f.symbols.into_owned() {
+                store.insert_symbol(s);
+            }
+            store
+                .facts
+                .insert(f.file.to_string(), stamp_only(&f.file, &f.lang, f.mtime, f.size));
         }
-        for e in ss.edges {
+        for e in edges.into_iter().flatten() {
             store.add_edge_raw(e);
         }
         Ok(store)
     }
 
-    /// Save to a file.
-    pub fn save(&self, path: &std::path::Path) -> anyhow::Result<()> {
-        let data = self.serialize()?;
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, data)?;
-        std::fs::rename(&tmp, path)?;
-        Ok(())
+    /// Load only the symbols in `slice`, every edge that touches them and the
+    /// symbols at the other end. `facts` still lists every file. Several
+    /// times faster than [`Store::load`] on a large index.
+    pub fn load_slice(dir: &Path, slice: &Slice) -> anyhow::Result<Self> {
+        let data = std::fs::read(dir.join(GRAPH_FILE))?;
+        let (stamp, groups) = read_sections(&data)?;
+        let [_, files, edges] = groups.as_slice() else {
+            anyhow::bail!("{GRAPH_FILE} is damaged");
+        };
+        let files: Vec<Vec<FileView>> = files
+            .par_iter()
+            .map(|s| Ok(bincode::deserialize(s)?))
+            .collect::<anyhow::Result<_>>()?;
+        let files: Vec<&FileView> = files.iter().flatten().collect();
+        let pick = |keep: &(dyn Fn(&FileView, &SymbolView) -> bool + Sync)| -> Vec<Symbol> {
+            files
+                .par_iter()
+                .flat_map_iter(|f| f.symbols.iter().filter(|s| keep(f, s)).map(SymbolView::to_symbol))
+                .collect()
+        };
+
+        let kept = pick(&|f, s| slice.names.contains(s.name) || slice.ids.contains(&s.id) || slice.has_file(f.file));
+        let ids: AHashSet<SymbolId> = kept.iter().map(|s| s.id).collect();
+        let edges: Vec<Edge> = edges
+            .par_iter()
+            .map(|s| {
+                let mut e: Vec<Edge> = bincode::deserialize(s)?;
+                e.retain(|e| ids.contains(&e.from) || ids.contains(&e.to));
+                Ok(e)
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect();
+        let ends: AHashSet<SymbolId> = edges.iter().flat_map(|e| [e.from, e.to]).filter(|id| !ids.contains(id)).collect();
+
+        let mut store = Self {
+            details_on_disk: Some(stamp),
+            ..Default::default()
+        };
+        for s in kept.into_iter().chain(pick(&|_, s| ends.contains(&s.id))) {
+            store.insert_symbol(s);
+        }
+        for e in edges {
+            store.add_edge_raw(e);
+        }
+        store.facts = files
+            .iter()
+            .map(|f| (f.file.to_string(), stamp_only(f.file, f.lang, f.mtime, f.size)))
+            .collect();
+        Ok(store)
     }
 
-    /// Load from a file.
-    pub fn load(path: &std::path::Path) -> anyhow::Result<Self> {
-        let data = std::fs::read(path)?;
-        Self::deserialize(&data)
+    /// Read the raw facts that [`Store::load`] left on disk. Fails when
+    /// another process has saved a newer index since then.
+    pub fn load_details(&mut self, dir: &Path) -> anyhow::Result<()> {
+        let Some(want) = self.details_on_disk else {
+            return Ok(());
+        };
+        let data = std::fs::read(dir.join(DETAILS_FILE))?;
+        let (stamp, groups) = read_sections(&data)?;
+        anyhow::ensure!(stamp == want, "{DETAILS_FILE} belongs to another index");
+        let details = decode::<FileDetails>(groups.first().map_or(&[], Vec::as_slice))?;
+        for d in details.into_iter().flatten() {
+            let Some(f) = self.facts.get_mut(d.file.as_ref()) else {
+                anyhow::bail!("{DETAILS_FILE} is damaged");
+            };
+            f.refs = d.refs.into_owned();
+            f.imports = d.imports.into_owned();
+            f.bindings = d.bindings.into_owned();
+        }
+        for (file, ids) in &self.by_file {
+            if let Some(f) = self.facts.get_mut(file) {
+                f.symbols = ids
+                    .iter()
+                    .filter_map(|id| self.by_id.get(id).map(|&nx| self.graph[nx].clone()))
+                    .collect();
+            }
+        }
+        self.details_on_disk = None;
+        Ok(())
     }
+}
+
+// ── File format ─────────────────────────────────────────────────────────
+//
+// version: u32, stamp: u64, then groups of sections. A group is a section
+// count (u64) followed by sections, each a byte length (u64) and bincode.
+// All integers are little-endian.
+
+/// Facts of a file whose raw facts are still on disk.
+fn stamp_only(file: &str, lang: &str, mtime: u128, size: u64) -> FileFacts {
+    FileFacts {
+        file: file.into(),
+        lang: lang.into(),
+        mtime,
+        size,
+        ..Default::default()
+    }
+}
+
+fn sections<T: Sync, S: Serialize>(items: &[T], per_section: usize, f: impl Fn(&T) -> S + Sync) -> anyhow::Result<Vec<Vec<u8>>> {
+    items
+        .par_chunks(per_section)
+        .map(|c| Ok(bincode::serialize(&c.iter().map(&f).collect::<Vec<S>>())?))
+        .collect()
+}
+
+fn write_sections(path: &Path, stamp: u64, groups: &[Vec<Vec<u8>>]) -> anyhow::Result<()> {
+    let tmp = path.with_extension("tmp");
+    let mut w = BufWriter::new(std::fs::File::create(&tmp)?);
+    w.write_all(&FORMAT_VERSION.to_le_bytes())?;
+    w.write_all(&stamp.to_le_bytes())?;
+    for g in groups {
+        w.write_all(&(g.len() as u64).to_le_bytes())?;
+        for s in g {
+            w.write_all(&(s.len() as u64).to_le_bytes())?;
+            w.write_all(s)?;
+        }
+    }
+    w.into_inner().map_err(|e| e.into_error())?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// The stamp and the raw sections of each group.
+fn read_sections(data: &[u8]) -> anyhow::Result<(u64, Vec<Vec<&[u8]>>)> {
+    let damaged = || anyhow::anyhow!("index file is damaged");
+    let version = data.first_chunk::<4>().map_or(0, |b| u32::from_le_bytes(*b));
+    anyhow::ensure!(
+        version == FORMAT_VERSION,
+        "index format v{version} is outdated (need v{FORMAT_VERSION}); rebuild with `adaptive-codegraph index`"
+    );
+    let mut rest = &data[4..];
+    let number = |rest: &mut &[u8]| -> anyhow::Result<u64> {
+        let (head, tail) = rest.split_first_chunk::<8>().ok_or_else(damaged)?;
+        *rest = tail;
+        Ok(u64::from_le_bytes(*head))
+    };
+    let stamp = number(&mut rest)?;
+    let mut groups = Vec::new();
+    while !rest.is_empty() {
+        let mut group = Vec::new();
+        for _ in 0..number(&mut rest)? {
+            let len = usize::try_from(number(&mut rest)?)?;
+            let (section, tail) = rest.split_at_checked(len).ok_or_else(damaged)?;
+            group.push(section);
+            rest = tail;
+        }
+        groups.push(group);
+    }
+    Ok((stamp, groups))
+}
+
+fn decode<T: DeserializeOwned + Send>(sections: &[&[u8]]) -> anyhow::Result<Vec<Vec<T>>> {
+    sections.par_iter().map(|s| Ok(bincode::deserialize(s)?)).collect()
 }
 
 #[cfg(test)]
@@ -484,31 +763,85 @@ mod tests {
     }
 
     #[test]
-    fn serialize_deserialize_roundtrip() {
-        let (store, a_id, _) = facts_store();
-        let bytes = store.serialize().unwrap();
-        let restored = Store::deserialize(&bytes).unwrap();
-        assert_eq!(restored.symbol_count(), 2);
-        assert_eq!(restored.edge_count(), 1);
-        assert_eq!(restored.get(&a_id).unwrap().name, "alpha");
-        assert_eq!(restored.file_count(), 1);
+    fn rejects_old_format() {
+        assert!(read_sections(&[1, 0, 0, 0, 9, 9]).is_err());
     }
 
     #[test]
-    fn rejects_old_format() {
-        assert!(Store::deserialize(&[1, 0, 0, 0, 9, 9]).is_err());
+    fn truncated_file_is_an_error() {
+        let (store, _, _) = facts_store();
+        let dir = tempfile::tempdir().unwrap();
+        store.save(dir.path()).unwrap();
+        let path = dir.path().join(GRAPH_FILE);
+        let data = std::fs::read(&path).unwrap();
+        for len in [0, 3, 11, 20, data.len() / 2, data.len() - 1] {
+            std::fs::write(&path, &data[..len]).unwrap();
+            assert!(Store::load(dir.path()).is_err(), "{len} bytes");
+        }
     }
 
     #[test]
     fn save_load_file() {
+        let (store, a_id, _) = facts_store();
+        let dir = tempfile::tempdir().unwrap();
+        store.save(dir.path()).unwrap();
+
+        let mut loaded = Store::load(dir.path()).unwrap();
+        assert_eq!(loaded.symbol_count(), 2);
+        assert_eq!(loaded.edge_count(), 1);
+        assert_eq!(loaded.file_count(), 1);
+        assert_eq!(loaded.get(&a_id).unwrap().name, "alpha");
+        assert_eq!(loaded.find_by_name("alpha").len(), 1);
+        assert!(loaded.save(dir.path()).is_err(), "raw facts are not loaded yet");
+
+        loaded.load_details(dir.path()).unwrap();
+        let names = |s: &Store| s.facts["lib.rs"].symbols.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&loaded), names(&store));
+        loaded.save(dir.path()).unwrap();
+    }
+
+    #[test]
+    fn a_slice_keeps_whole_symbols_and_their_neighbours() {
+        let (mut store, a_id, b_id) = facts_store();
+        let mut far = make_sym("rust", "function", "far", "src/far.rs");
+        far.doc = Some("Docs é".into());
+        far.parent = Some(b_id);
+        let facts = FileFacts {
+            file: far.file.clone(),
+            symbols: vec![far.clone()],
+            ..Default::default()
+        };
+        store.facts.insert(far.file.clone(), facts);
+        store.insert_symbol(far.clone());
+        let dir = tempfile::tempdir().unwrap();
+        store.save(dir.path()).unwrap();
+
+        let by_name = Slice {
+            names: ["alpha".to_string()].into(),
+            ..Default::default()
+        };
+        let part = Store::load_slice(dir.path(), &by_name).unwrap();
+        assert_eq!((part.symbol_count(), part.edge_count(), part.facts.len()), (2, 1, 2));
+        assert!(part.get(&a_id).is_some() && part.get(&b_id).is_some());
+
+        let by_path = Slice {
+            paths: vec!["far.rs".into()],
+            ..Default::default()
+        };
+        let part = Store::load_slice(dir.path(), &by_path).unwrap();
+        assert_eq!(part.symbol_count(), 1);
+        assert_eq!(format!("{:?}", part.get(&far.id).unwrap()), format!("{far:?}"));
+    }
+
+    #[test]
+    fn details_of_a_newer_index_are_refused() {
         let (store, _, _) = facts_store();
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("graph.bin");
-        store.save(&path).unwrap();
-
-        let loaded = Store::load(&path).unwrap();
-        assert_eq!(loaded.symbol_count(), 2);
-        assert_eq!(loaded.find_by_name("alpha").len(), 1);
+        store.save(dir.path()).unwrap();
+        let mut old = Store::load(dir.path()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        store.save(dir.path()).unwrap();
+        assert!(old.load_details(dir.path()).is_err());
     }
 
     #[test]

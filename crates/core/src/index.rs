@@ -165,6 +165,15 @@ pub fn update_index(
         let vectors = VectorIndex::load(&index_dir.join("vectors.bin")).unwrap_or_else(|_| VectorIndex::new(0));
         return Ok((store, search, vectors, stats));
     }
+    let mut prev = prev;
+    if let Some(p) = prev.as_mut() {
+        if let Err(e) = p.load_details(&index_dir) {
+            // Another process saved a newer index: continue from that one.
+            tracing::debug!("raw facts: {e}");
+            let newer = Store::load(&index_dir).and_then(|mut s| s.load_details(&index_dir).map(|_| s));
+            return update_index(config, registry, plugins, newer.ok());
+        }
+    }
     let mut facts: BTreeMap<String, FileFacts> = prev.map(|s| s.facts).unwrap_or_default();
 
     let mut removed_ids: HashSet<SymbolId> = HashSet::new();
@@ -336,7 +345,7 @@ pub fn update_index(
         format_version: FORMAT_VERSION,
     };
     state.save(&index_dir.join("state.json"))?;
-    store.save(&index_dir.join("graph.bin"))?;
+    store.save(&index_dir)?;
     vectors.save(&index_dir.join("vectors.bin"))?;
     timing("save", t_save);
 
@@ -467,6 +476,15 @@ fn collect_files(config: &Config, registry: &ExtractorRegistry, base: &Path) -> 
     Ok(files)
 }
 
+/// Modification time as stored in the index.
+pub(crate) fn mtime_nanos(meta: &std::fs::Metadata) -> u128 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
 /// Every file under the configured roots that `keep` accepts, honouring
 /// .gitignore, hidden files, the `exclude` globs and a size limit. Sorted by path.
 pub(crate) fn walk_files(
@@ -522,12 +540,7 @@ pub(crate) fn walk_files(
                     tracing::debug!("skipping large file {rel} ({} bytes)", meta.len());
                     return ignore::WalkState::Continue;
                 }
-                let mtime = meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_nanos())
-                    .unwrap_or(0);
+                let mtime = mtime_nanos(&meta);
                 found.lock().unwrap().push(DiskFile {
                     abs: path.to_path_buf(),
                     rel,
