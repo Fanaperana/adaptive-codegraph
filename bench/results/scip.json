@@ -324,7 +324,7 @@
  },
  "zod": {
   "commit": "43ef1883df",
-  "held_out": true,
+  "held_out": false,
   "before": {
    "files": 337,
    "true_edges": 4872,
@@ -406,7 +406,7 @@
  },
  "ripgrep": {
   "commit": "496a9db8af",
-  "held_out": true,
+  "held_out": false,
   "before": {
    "files": 103,
    "true_edges": 5859,

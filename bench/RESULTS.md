@@ -51,7 +51,7 @@ a closure parameter inside an iterator chain (`items.iter().map(|c| c.area())`).
 `bench/compare/scip.py`, raw numbers with the kinds of missed calls in
 `bench/results/scip.json`. Truth: every call, in the compiler's index, to a
 function or method of the same repository. "Before" is the resolver without
-the 2026-12-29 fixes. Repositories marked † were not used to find the causes.
+the 2026-12-29 fixes. Repositories marked † were added after the first fixes.
 
 | Repository | True edges | Recall before | Recall | Precision before | Precision |
 |---|---|---|---|---|---|
@@ -67,9 +67,9 @@ the 2026-12-29 fixes. Repositories marked † were not used to find the causes.
 
 Limits of this measure: `new X()` is left out (the graph stores it as an edge
 to the class), and Python calls whose type Pyright does not know are not
-judged. zod was fetched as held-out, and two more fixes (type identity and
-git-ignored manifests) came from its wrong links, so its last gain is not a
-blind result; ripgrep and requests are.
+judged. zod and ripgrep were fetched as held-out, but their misses then led to
+more fixes (type identity, git-ignored manifests, export aliases), so only
+requests is a blind result.
 
 ## Prompt hook
 

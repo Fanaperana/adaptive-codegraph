@@ -301,7 +301,7 @@ Fixtures are small. To see how many calls the graph has in real code, [`bench/co
 | hono | TypeScript | 536 | **0.58** | 0.93 | 0.58 |
 | **All** | | 20,209 | **0.79** | **0.96** | 0.61 |
 
-† Not used to find the first causes of missed calls. Two later fixes came from zod, so requests and ripgrep are the only blind results.
+† Added after the first fixes, to check them. zod and ripgrep then led to more fixes, so only requests is a blind result. Expect lower recall than this on a repository of your own.
 
 What is still missed: methods on the result of a chain in Rust (`a.b().c()`), and parameters whose type only the compiler can infer (`(c) => c.text()` in hono). `callers` counts such calls as `+ N possible`, so a missing link is visible.
 
@@ -315,7 +315,7 @@ What is still missed: methods on the result of a chain in Rust (`a.b().c()`), an
 | Call edges, held-out fixtures | **1.00 / 0.94** | 0.89 / 0.77 |
 | Edge cases, exact answers | **18 / 18** | 10 / 18 |
 | Index ast-grep (without embeddings) | **1.1 s**, 12 MB | 3.8 s, 19 MB |
-| `callers` from the command line | **0.07 s** | 0.4 s |
+| `callers` from the command line | **0.08 s** | 0.4 s |
 | Languages | 6 | 30+ |
 | Shared graph for many repositories and people | no | yes, on Cloud Spanner |
 | Reads SCIP indexes for compiler accuracy | no | yes |
