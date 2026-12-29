@@ -1,3 +1,5 @@
+mod hook;
+
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
@@ -158,6 +160,12 @@ enum Commands {
         #[arg(long, default_value = "800")]
         budget: usize,
     },
+    /// Add code context to a prompt (for UserPromptSubmit hooks): reads
+    /// {"prompt", "cwd"} as JSON on stdin, prints hook JSON or nothing
+    PromptHook {
+        #[arg(long, default_value = "1500")]
+        budget: usize,
+    },
     /// List detected languages
     Languages,
     /// Add a custom language definition
@@ -180,6 +188,14 @@ fn main() -> Result<()> {
         .init();
 
     let cli = Cli::parse();
+    // The project comes from the hook input, not from --base, and nothing
+    // that goes wrong here may disturb the user's prompt.
+    if let Commands::PromptHook { budget } = cli.command {
+        if let Err(e) = hook::run(budget) {
+            tracing::debug!("prompt hook: {e}");
+        }
+        return Ok(());
+    }
     let base = PathBuf::from(&cli.base).canonicalize()?;
 
     match cli.command {
@@ -354,6 +370,7 @@ fn command_name(c: &Commands) -> &'static str {
         Commands::Neighborhood { .. } => "neighborhood",
         Commands::Status => "status",
         Commands::SessionStart { .. } => "session-start",
+        Commands::PromptHook { .. } => "prompt-hook",
         Commands::Languages => "languages",
         Commands::AddLanguage { .. } => "add-language",
     }

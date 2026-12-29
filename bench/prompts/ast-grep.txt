@@ -1,0 +1,25 @@
+# Prompt gate, calibration set: github.com/ast-grep/ast-grep.
+# `prompt => symbol` must fire and show the symbol. `prompt =>` must stay silent.
+# The 24 descriptions in bench/search/ast-grep.txt are used as well.
+why does write_atomically create a temp file? => write_atomically
+rename `extract_meta_var` to parse_meta_var => extract_meta_var
+is should_use_color() called twice on startup? => should_use_color
+what calls try_get_ellipsis_mode => try_get_ellipsis_mode
+fix the failing test =>
+commit and push everything =>
+update the readme when done =>
+yes, go ahead =>
+what do you think about the plan? =>
+write a release note for the last version =>
+can you make the answer shorter =>
+what is the weather today =>
+translate this paragraph to French =>
+how much does a Claude subscription cost =>
+create a logo for the project =>
+thanks, that looks good =>
+why did CI fail on the last push? =>
+add Docker support =>
+open a pull request with these changes =>
+summarize our conversation so far =>
+use JavaScript for the examples in my blog post =>
+install the newest version of GitHub Desktop =>

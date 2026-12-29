@@ -6,6 +6,7 @@ pub mod index;
 pub mod insight;
 pub mod lang;
 pub mod model;
+pub mod prompt;
 pub mod query;
 pub mod resolve;
 pub mod search;

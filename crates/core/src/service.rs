@@ -16,6 +16,7 @@ use crate::extract::ExtractorRegistry;
 use crate::index::{self, IndexState};
 use crate::insight;
 use crate::model::{Symbol, SymbolId};
+use crate::prompt::{self, Gate};
 use crate::query::{self, display_name, location};
 use crate::search::SearchIndex;
 use crate::store::Store;
@@ -115,6 +116,14 @@ pub struct CallersResult {
     pub callers: Vec<CallSite>,
     /// Calls to the same name the resolver could not link to one target.
     pub possible: Vec<CallSite>,
+}
+
+/// Code context for one user prompt.
+pub struct PromptContext {
+    /// What the prompt matched: "named", "related", "silent" or "no-index".
+    pub outcome: &'static str,
+    /// Text to add to the prompt; `None` when there is nothing to say.
+    pub text: Option<String>,
 }
 
 /// How a symbol argument was resolved.
@@ -606,6 +615,89 @@ impl Workspace {
             q,
             budget_tokens * CHARS_PER_TOKEN,
         )
+    }
+
+    /// Context to add to a user prompt, or nothing when the prompt is not
+    /// about code in this project (see [`crate::prompt`]).
+    ///
+    /// Runs on every prompt, so it never builds or refreshes the index and
+    /// never loads the embedding model. Files edited since the last index
+    /// are parsed again only when a chosen symbol lives in them.
+    pub fn prompt_context(&self, prompt: &str, budget_tokens: usize) -> anyhow::Result<PromptContext> {
+        const HEADER: &str = "Code graph context for this prompt (adaptive-codegraph, derived from the current files).";
+        let none = |outcome| Ok(PromptContext { outcome, text: None });
+        let index_dir = self.index_dir();
+        if !index_dir.join("graph.bin").is_file() {
+            return none("no-index");
+        }
+        let Some(request) = prompt::parse(prompt) else {
+            return none("silent");
+        };
+        let search = SearchIndex::open(&index_dir)?;
+        let store = &Store::load_slice(&index_dir, &request.slice(&search)?)?;
+        let max_chars = (budget_tokens * CHARS_PER_TOKEN).saturating_sub(HEADER.len() + 2);
+        let (outcome, body) = match request.gate(store, &search)? {
+            Gate::Silent => return none("silent"),
+            Gate::Named { symbols, files } => {
+                let now: Vec<Symbol> = symbols.iter().filter_map(|s| self.current(store, s)).collect();
+                let mut body = if now.is_empty() {
+                    String::new()
+                } else {
+                    insight::bundle(store, &self.base, &now, max_chars)
+                };
+                for f in files {
+                    if self.is_current(store, f) {
+                        body.push_str(&insight::outline(store, f));
+                    }
+                }
+                ("named", body)
+            }
+            Gate::Related(symbols) => {
+                let mut body = String::from("Symbols that match the request (read one with `source`, see its users with `callers`):\n");
+                let listed = body.len();
+                for s in symbols.iter().filter_map(|s| self.current(store, s)) {
+                    let sig: String = s.signature.as_deref().unwrap_or(&s.name).chars().take(160).collect();
+                    let _ = writeln!(body, "  {} - {} - {}", display_name(&s), location(&s), sig.replace('\n', " "));
+                }
+                if body.len() == listed {
+                    body.clear();
+                }
+                ("related", body)
+            }
+        };
+        if body.is_empty() {
+            return none("silent");
+        }
+        let body: String = if body.chars().count() > max_chars {
+            let cut: String = body.chars().take(max_chars).collect();
+            // Never end in the middle of a line.
+            cut.rsplit_once('\n').map(|(whole, _)| format!("{whole}\n")).unwrap_or(cut)
+        } else {
+            body
+        };
+        Ok(PromptContext {
+            outcome,
+            text: Some(format!("{HEADER}\n{body}")),
+        })
+    }
+
+    /// Whether `file` is unchanged since it was indexed.
+    fn is_current(&self, store: &Store, file: &str) -> bool {
+        let Some(facts) = store.facts.get(file) else {
+            return false;
+        };
+        std::fs::metadata(self.base.join(file)).is_ok_and(|m| m.len() == facts.size && index::mtime_nanos(&m) == facts.mtime)
+    }
+
+    /// `s` as it is on disk now; `None` when it was deleted or renamed.
+    fn current(&self, store: &Store, s: &Symbol) -> Option<Symbol> {
+        if self.is_current(store, &s.file) {
+            return Some(s.clone());
+        }
+        let content = std::fs::read(self.base.join(&s.file)).ok()?;
+        let ext = Path::new(&s.file).extension()?.to_str()?;
+        let parsed = self.registry.for_extension(ext)?.extract(Path::new(&s.file), &content).ok()?;
+        parsed.symbols.into_iter().find(|n| n.id == s.id)
     }
 
     pub fn repo_map_text(&self, budget_tokens: usize, path: Option<&str>) -> String {

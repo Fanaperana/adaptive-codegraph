@@ -299,6 +299,11 @@ fn map_line(s: &Symbol) -> String {
 /// and tail and elide the middle.
 pub fn source(store: &Store, base: &Path, id: SymbolId, max_lines: usize) -> anyhow::Result<String> {
     let s = store.get(&id).ok_or_else(|| anyhow::anyhow!("unknown symbol"))?;
+    source_of(base, s, max_lines)
+}
+
+/// Like [`source`], for a symbol that may be newer than the store.
+fn source_of(base: &Path, s: &Symbol, max_lines: usize) -> anyhow::Result<String> {
     let text = std::fs::read_to_string(base.join(&s.file))?;
     let lines: Vec<&str> = text.lines().collect();
     let start = s.span.start_line as usize;
@@ -527,11 +532,17 @@ pub fn context(
     query: &str,
     max_chars: usize,
 ) -> anyhow::Result<String> {
-    let seeds = seeds(store, search, vectors, embedder, query, 5)?;
-    let mut out = String::new();
+    let seeds: Vec<Symbol> = seeds(store, search, vectors, embedder, query, 5)?.into_iter().cloned().collect();
     if seeds.is_empty() {
         return Ok(format!("No code found for: {query}\n"));
     }
+    Ok(bundle(store, base, &seeds, max_chars))
+}
+
+/// Source of `seeds`, best first, then signatures of what they call and
+/// what calls them, in about `max_chars`.
+pub fn bundle(store: &Store, base: &Path, seeds: &[Symbol], max_chars: usize) -> String {
+    let mut out = String::new();
     let ranks = pagerank_cached(store);
     let mut included: HashSet<SymbolId> = HashSet::new();
 
@@ -539,7 +550,7 @@ pub fn context(
     let mut src_budget = max_chars * 7 / 10;
     for (i, s) in seeds.iter().enumerate() {
         let max_lines = if i == 0 { 80 } else { 40 };
-        let text = source(store, base, s.id, max_lines).unwrap_or_default();
+        let text = source_of(base, s, max_lines).unwrap_or_default();
         if text.len() > src_budget && i > 0 {
             continue;
         }
@@ -552,7 +563,7 @@ pub fn context(
 
     // 2. Related symbols as one-line signatures, most important first.
     let mut related: Vec<(f64, String, SymbolId)> = Vec::new();
-    for s in &seeds {
+    for s in seeds {
         for (t, e) in store.edges_out(&s.id) {
             if t.kind != "file" && e.kind != "imports" {
                 let r = ranks.get(&t.id).copied().unwrap_or(0.0) + e.confidence as f64;
@@ -586,7 +597,7 @@ pub fn context(
         out.push_str("Related:\n");
         out.push_str(&rel_text);
     }
-    Ok(out)
+    out
 }
 
 /// PageRank is O(edges × 30); cache it per store generation.

@@ -253,7 +253,7 @@ pub fn split_ident(s: &str) -> String {
     out.trim().to_string()
 }
 
-const STOPWORDS: &[&str] = &[
+pub(crate) const STOPWORDS: &[&str] = &[
     "a", "an", "the", "of", "to", "in", "for", "and", "or", "is", "it", "its", "that", "this", "with", "from", "on", "by", "be", "are",
     "was", "how", "what", "which", "does", "do", "when", "where", "all", "only", "after", "before", "their", "at", "as", "into", "if",
     "then", "so", "can", "should", "i", "we", "you", "find", "code", "function", "method", "given", "some", "any", "them", "they", "there",

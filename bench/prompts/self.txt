@@ -1,0 +1,30 @@
+# Prompt gate, held-out set: this repository. Written before the first run
+# on it, and not used to tune the gate.
+where do we resolve an import path to a file => resolve_import
+how is the page rank of a symbol computed => pagerank
+split an identifier into words => split_ident
+which code detects dead code candidates => dead_code
+load the vector index from disk => load
+how do we decode the text of a utf16 file => decode
+find the enclosing type of a scope => enclosing_type
+normalize a type name before lookup => normalize_type
+expand the neighborhood of a symbol => expand_neighborhood
+is the index up to date check slow => is_up_to_date
+why does Resolver::field_type return External => field_type
+change `detect_packages` so it reads pnpm workspaces => detect_packages
+what breaks if I change resolve_symbols() => resolve_symbols
+walk through crates/core/src/embed.rs => embed_text
+do the same for the other one =>
+ok ship it =>
+rewrite the introduction, it sounds too formal =>
+what should we build next? =>
+explain the difference between TCP and UDP =>
+check my email for the invoice =>
+make a table that compares both tools =>
+is this better than Serena? =>
+revert the last commit =>
+I have been thinking, we should support more platforms =>
+write a tweet about this project =>
+what time is it in Tokyo =>
+delete the branch and start again =>
+please continue =>

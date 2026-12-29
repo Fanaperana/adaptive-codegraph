@@ -136,6 +136,11 @@ pub fn resolve_symbols<'a>(store: &'a Store, query: &str) -> Vec<&'a Symbol> {
     matches
 }
 
+/// The candidates that [`search`] ranks for the same arguments.
+pub(crate) fn search_pool(index: &crate::search::SearchIndex, query: &str, limit: usize) -> anyhow::Result<Vec<crate::search::SearchHit>> {
+    index.search(query, (limit * 5).max(50))
+}
+
 /// Ranked search: BM25 candidates reranked by symbol kind and by how much
 /// the rest of the code depends on the symbol.
 pub fn search<'a>(
@@ -144,7 +149,7 @@ pub fn search<'a>(
     query: &str,
     limit: usize,
 ) -> anyhow::Result<Vec<(&'a Symbol, f32)>> {
-    let hits = index.search(query, (limit * 5).max(50))?;
+    let hits = search_pool(index, query, limit)?;
     let mut out: Vec<(&Symbol, f32)> = hits
         .into_iter()
         .filter_map(|h| {

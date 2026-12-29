@@ -11,6 +11,17 @@
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "adaptive-codegraph prompt-hook --budget 1500 || exit 0",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }
