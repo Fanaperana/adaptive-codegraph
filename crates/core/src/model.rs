@@ -270,6 +270,7 @@ pub struct Import {
     /// The name bound in this file (alias, imported item, or module alias).
     pub local: String,
     /// Module path as written, e.g. `crate::util`, `./store`, `.util`.
+    /// Empty for this file itself (`export { local as Name }`).
     pub path: String,
     /// Imported item; `None` when the whole module is bound to `local`.
     pub item: Option<String>,

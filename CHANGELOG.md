@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Docker image** `ghcr.io/fanaperana/adaptive-codegraph` (amd64, arm64)
+  with the CLI, the MCP server and the embedding model.
+- **Prompt hook** in the Claude Code plugin (`prompt-hook` command): a prompt
+  that names an indexed symbol or file gets its source, callers and callees,
+  a prompt that describes code gets a short list of symbols, every other
+  prompt gets nothing. `ACG_NO_PROMPT_HOOK=1` turns it off.
+- **Recall on real repositories** (`bench/compare/scip.py`): the call graph
+  scored against compiler-made SCIP indexes of eight repositories.
+- **Comparison with SpannerCG** (`bench/compare/spannercg.py`).
 - **Indexed text search** (`text_search` MCP tool, `grep` CLI command):
   regex or literal search over every text file (code, config, docs, any
   language), from a trigram index kept current on each call. Same matches as
@@ -63,6 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Index format v6: raw references are in `refs.bin`, so commands load the
+  graph about twice as fast. Older indexes are rebuilt on first use.
 - Tree-sitter queries compile on first use, not at startup: a CLI query on
   an up-to-date index starts in ~30 ms instead of ~190 ms. Errors in a custom
   language's queries now show when its first file is parsed.
@@ -72,9 +83,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Calls through another module are linked: names that a package re-exports
+  (`import httpx; httpx.Client()`), Rust paths from `crate` / `self` /
+  `super`, file names with a dot (`user.service.ts`), `export { a as b }` and
+  `export * as ns`. Recall on eight real repositories: 0.61 -> 0.79.
+- Two types with one name no longer share members and supertypes.
+- Package manifests are found also when git ignores them.
+- The search index could be deleted when two processes opened it at the same
+  moment, and a full index on Windows could fail with "Access is denied".
 - TypeScript parameter properties (`constructor(private repo: Repo)`) are now
-  typed fields, so `this.repo.save()` links to `Repo::save`. Index format v5:
-  older indexes are rebuilt on first use.
+  typed fields, so `this.repo.save()` links to `Repo::save`.
 - Calls were linked by name only (e.g. `iter().find()` → an enum variant
   `Find`); callers were attributed to enclosing modules/impl blocks.
 - Duplicate symbol IDs (methods in impl blocks, decorated/exported

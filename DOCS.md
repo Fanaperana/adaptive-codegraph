@@ -45,6 +45,17 @@ cargo install --path crates/mcp
 cargo install --path crates/cli --features fastembed
 ```
 
+### Docker
+
+```bash
+docker run --rm -v "$PWD:/work" ghcr.io/fanaperana/adaptive-codegraph callers my_function
+docker run --rm -i -v "$PWD:/work" ghcr.io/fanaperana/adaptive-codegraph mcp      # MCP server over stdio
+docker run --rm -v "$PWD:/work" ghcr.io/fanaperana/adaptive-codegraph daemon      # file watcher
+```
+
+The project is mounted at `/work`. The first argument picks the program: `mcp`,
+`daemon`, or else a CLI command. The embedding model is in the image.
+
 ### Verify
 
 ```bash
@@ -730,7 +741,7 @@ During extraction, some edges can't be immediately resolved to symbol IDs (the t
    └── Save to .adaptive-codegraph/vectors.bin
 
 7. Persist
-   ├── Save graph to .adaptive-codegraph/graph.bin (bincode)
+   ├── Save graph to .adaptive-codegraph/graph.bin and refs.bin (bincode)
    ├── Save vectors to .adaptive-codegraph/vectors.bin (bincode)
    └── Save state to .adaptive-codegraph/state.json
        (git HEAD, timestamp, file count)
@@ -742,7 +753,9 @@ The `.adaptive-codegraph/` directory contains:
 
 | File | Format | Contents |
 |------|--------|----------|
-| `graph.bin` | bincode | Serialized graph (symbols + edges) |
+| `graph.bin` | bincode sections | Symbols and resolved edges; read by every command |
+| `refs.bin` | bincode sections | Raw references, imports and local types; read only when files changed |
+| `prompt-hook.jsonl` | JSON lines | Outcome, size and time of each prompt-hook run (never the prompt) |
 | `vectors.bin` | bincode | Vector index (embeddings + IDs) |
 | `state.json` | JSON | Index metadata (git HEAD, timestamp, counts) |
 | `tantivy/` | Tantivy | BM25 full-text search index files |

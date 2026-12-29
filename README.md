@@ -15,7 +15,7 @@ Answered from a resolved call graph in one tool call, instead of a dozen greps a
 [![Call-graph precision](https://img.shields.io/badge/call--graph%20precision-1.00-brightgreen)](bench/RESULTS.md)
 [![Search MRR](https://img.shields.io/badge/search%20MRR-0.32%E2%86%920.78-brightgreen)](bench/RESULTS.md)
 
-[What it saves](#-what-it-saves-you) · [Quick start](#-quick-start) · [Claude Code plugin](#-claude-code-plugin) · [Tools](#%EF%B8%8F-tools) · [How it works](#-how-it-works) · [Benchmarks](#-benchmarks) · [Add a language](#-adding-a-language)
+[What it saves](#-what-it-saves-you) · [Quick start](#-quick-start) · [Docker](#-docker) · [Claude Code plugin](#-claude-code-plugin) · [Tools](#%EF%B8%8F-tools) · [How it works](#-how-it-works) · [Benchmarks](#-benchmarks) · [Add a language](#-adding-a-language)
 
 </div>
 
@@ -90,7 +90,31 @@ adaptive-codegraph explain Store::save
 adaptive-codegraph impact Store::save
 ```
 
+No Rust toolchain? Use the [Docker image](#-docker).
+
 No setup step is needed. The index is built on first use (stored in `.adaptive-codegraph/`, which is git-ignored automatically) and kept up to date as files change.
+
+---
+
+## 🐳 Docker
+
+The image holds the CLI, the MCP server and the embedding model, for amd64 and arm64. It needs no network once pulled, and nothing is installed on your machine. Mount your project at `/work`:
+
+```bash
+docker run --rm -v "$PWD:/work" ghcr.io/fanaperana/adaptive-codegraph callers my_function
+```
+
+In PowerShell, write `${PWD}` instead of `$PWD`. On Linux, add `--user "$(id -u):$(id -g)"` so that the index in `.adaptive-codegraph/` belongs to you, not to root.
+
+As an MCP server for Claude Code:
+
+```bash
+claude mcp add codegraph -- docker run -i --rm -v "$PWD:/work" ghcr.io/fanaperana/adaptive-codegraph mcp
+```
+
+For other clients, use `docker` as the command and the rest as `args`, with the full path of the project in place of `$PWD`.
+
+What differs from the binaries: each CLI call also starts a container (about 0.5 s), and the Claude Code plugin with its hooks calls the installed binaries, so it does not work with the image alone. Build the image yourself with `docker build -t adaptive-codegraph .`.
 
 ---
 
@@ -100,6 +124,7 @@ The plugin wires everything into [Claude Code](https://claude.com/claude-code), 
 
 - the **MCP server** with all the tools below
 - a **session-start hook** that refreshes the index and gives Claude a short map of the most important code
+- a **prompt hook** that adds the right code to a prompt before Claude reads it, so Claude does not have to decide to call a tool (see below)
 - a **skill** that teaches Claude when to use the graph instead of grep
 - **commands**: `/impact <symbol>`, `/codemap [path]`, `/explain <symbol>`
 - an optional **status-line mod** (`codegraph-status`) showing index health, a `◆ codegraph` badge on every graph tool call in the transcript (yellow while running, blue when done, red on failure), and the live call in the status line, with `/codegraph-status` and `/codegraph-reindex`
@@ -115,6 +140,16 @@ The plugin wires everything into [Claude Code](https://claude.com/claude-code), 
 ```
 
 The session-start hook stays silent outside projects (e.g. a session started in your home folder) and refuses to index more than `max_files` source files. Set `ACG_DISABLE=1` to turn it off.
+
+**The prompt hook** looks at each prompt and does one of three things:
+
+| Your prompt | What Claude gets |
+|---|---|
+| names a symbol or file that is in the index: "why is `Store::save` slow?" | its source, callers and callees (at most 1,500 tokens) |
+| describes code in plain words: "where do we resolve an import path" | up to five matching symbols, one line each (about 200 tokens) |
+| anything else: "commit and push" | nothing |
+
+It never builds an index and reads edited files as they are now. Measured on prompts that were not used to tune it: the right symbol for 11 of 14 code prompts, no text for all 14 other prompts, and 0.2 s (p95) for each prompt on vscode's 12,008 files. Whether this makes Claude finish tasks with fewer tokens is not measured yet. Each run appends its outcome, size and time, never the prompt, to `.adaptive-codegraph/prompt-hook.jsonl`. `ACG_NO_PROMPT_HOOK=1` turns it off.
 
 <details>
 <summary><b>Other MCP clients</b> (Claude Desktop, VS Code, Cursor, …)</summary>
@@ -250,6 +285,43 @@ flowchart LR
 | Duplicate IDs / duplicate edges on vscode `src/` | 57k / 197k | **0 / 0** |
 | Full index, vscode `src/` (6.3k files, lexical) | 6.7 s | 9.7 s (doing far more) |
 
+### Real repositories, judged by the compiler
+
+Fixtures are small. To see how many calls the graph has in real code, [`bench/compare/scip.py`](bench/compare/scip.py) compares it with [SCIP](https://github.com/sourcegraph/scip) indexes, which come from the TypeScript compiler, Pyright and rust-analyzer. 20,209 calls between functions of the same repository:
+
+| Repository | Language | Calls | Recall | Precision | Recall before this version |
+|---|---|---|---|---|---|
+| requests † | Python | 199 | **0.99** | 0.98 | 0.99 |
+| httpx | Python | 842 | **0.96** | 0.99 | 0.63 |
+| nest (core, common) | TypeScript | 1,920 | **0.96** | 0.99 | 0.89 |
+| flask | Python | 800 | **0.96** | 0.94 | 0.74 |
+| zod † | TypeScript | 4,872 | **0.83** | 0.97 | 0.32 |
+| ripgrep † | Rust | 5,859 | **0.73** | 0.95 | 0.65 |
+| ast-grep | Rust | 5,181 | **0.73** | 0.93 | 0.69 |
+| hono | TypeScript | 536 | **0.58** | 0.93 | 0.58 |
+| **All** | | 20,209 | **0.79** | **0.96** | 0.61 |
+
+† Not used to find the first causes of missed calls. Two later fixes came from zod, so requests and ripgrep are the only blind results.
+
+What is still missed: methods on the result of a chain in Rust (`a.b().c()`), and parameters whose type only the compiler can infer (`(c) => c.text()` in hono). `callers` counts such calls as `+ N possible`, so a missing link is visible.
+
+### Compared with SpannerCG
+
+[SpannerCG](https://github.com/cloudspannerecosystem/spannercg) is the closest tool: a code graph over MCP with a prompt hook. Same fixtures and edge cases, SpannerCG 0.1.19 with its local SQLite store:
+
+| | adaptive-codegraph | SpannerCG |
+|---|---|---|
+| Call edges, all fixtures (precision / recall) | **0.99 / 0.97** | 0.93 / 0.81 |
+| Call edges, held-out fixtures | **1.00 / 0.94** | 0.89 / 0.77 |
+| Edge cases, exact answers | **18 / 18** | 10 / 18 |
+| Index ast-grep (without embeddings) | **1.1 s**, 12 MB | 3.8 s, 19 MB |
+| `callers` from the command line | **0.07 s** | 0.4 s |
+| Languages | 6 | 30+ |
+| Shared graph for many repositories and people | no | yes, on Cloud Spanner |
+| Reads SCIP indexes for compiler accuracy | no | yes |
+
+The fixtures were written for this project, so they favor it. SpannerCG can also import a SCIP index, which made its TypeScript precision 1.00 in our test; its Spanner backend was not tested. Choose SpannerCG for a language that is not in the list below, or for one graph shared by a team. Reproduce with [`bench/compare/spannercg.py`](bench/compare/spannercg.py).
+
 ### Compared with grep and ast-grep
 
 The same questions, asked the way an agent would ask each tool: `rg -w name`; ast-grep call patterns (`name($$$)`, `$O.name($$$)`, `$P::name($$$)` / `new name($$$)`); codegraph `callers` / `impact`. Every `file:line` returned is credited to the function that contains it, then scored against the fixtures' hand-labelled call edges (7 projects, 4 languages, 115 edges).
@@ -383,7 +455,7 @@ grammar = "builtin"
 | `(#set! kind "...")` | Override the inferred symbol kind |
 | `@call.name` + `@call.qualifier` / `@call.receiver` | A reference: `f()`, `T::f()`, `x.f()` |
 | `(#set! edge "inherits")`, `(#set! target "macro")` | Edge kind (default `calls`) / restrict target kind |
-| `@import.path` + `@import.name` / `@import.alias` / `@import.default` | Import of an item |
+| `@import.path` + `@import.name` / `@import.alias` / `@import.default` | Import of an item; without a path, another name for an item of this file (`export { a as b }`) |
 | `@import.module` (+ `@import.alias`), `@import.glob` | Whole-module / glob import |
 | `@binding.name` + `@binding.type` / `@binding.call` / `@binding.iter` | Typed local, parameter, `self.x` attribute, or loop variable |
 | `(#set! attribute "this")` | Record the binding as the attribute `this.<name>` (TypeScript `constructor(private x: T)`) |
@@ -422,7 +494,8 @@ max_files = 60000                         # refuse to index more than this
 | Environment variable | Effect |
 |---|---|
 | `ACG_NO_EMBED=1` | Skip the embedding model: much faster indexing of very large repositories, lexical search only |
-| `ACG_DISABLE=1` | Turn off the session-start hook |
+| `ACG_DISABLE=1` | Turn off the session-start and prompt hooks |
+| `ACG_NO_PROMPT_HOOK=1` | Turn off only the prompt hook |
 | `ACG_MODEL_DIR` | Where the embedding model is cached |
 | `ACG_TIMINGS=1` | Print how long each indexing and loading step takes |
 
@@ -440,7 +513,7 @@ crates/
   daemon/   adaptive-codegraph-daemon (file watcher)
   bench/    acg-bench (accuracy, search, impact and scale benchmarks)
 languages/  language definitions (.toml + .scm), also compiled into the binary
-plugin/     Claude Code plugin (MCP server, hook, skill, commands)
+plugin/     Claude Code plugin (MCP server, hooks, skill, commands)
 mods/       Claude Code status-line mod
 bench/      fixtures, search queries, results
 ```
